@@ -2,13 +2,13 @@
 
 A Windows recipe pair: Google Credential Provider for Windows (GCPW), the 64-bit enterprise `.msi`.
 
-**Status. Run on 2026-10-04 under AutoPkg 2.9.0, as follows. No item with the GCPW installer existed in the package tool's repository, so the first import (the command of step a.3 below, run with `--no-prompt` and `--build`) made the item `gcpw` (an MSI item, version `150.0.7871.100` read from the MSI, architectures `x64`, no icon because the repository had none for it) in the catalog `Production`; `gcpw` was the right name, and the override needed no change of `PCMAN_TEMPLATE`. The override of `GCPW.pcman` (`make-override` with `--override-dir`, `ParentRecipe` right, `verify-trust-info` OK, `pcman_dry_run` false) then ran for real: the download went through, and the importer REFUSED the run with `The download was not verified: no step of the recipe set checksum_verified together with the checksum_sha256 of this file. Nothing was published. ...` (exit 70), which is what an unverified download must get; `pcman_allow_unverified` was not set. The override downloaded the file again about ten minutes after the first import, and its hash was the imported file's. The hand-import form `pcman import <file> --template gcpw --no-prompt --if-new --dry-run` printed `Nothing new: gcpw <version> exists already ...` with exit 3. `pcman catalogs` ran once for all the new items together (2026-10-04): the tool's configured command ran `makecatalogs` on the repository's server, with exit 0, and wrote the catalogs `All` and `Production`, 106 items each. The MSI's own upgrade code was read at the import; the silent install is the client's (`/qn /norestart` for an MSI) and was NOT tested on a PC. Still NOT established after those runs: that the MSI installs silently on a PC; any install. Some facts of the source were fetched by the writer on 2026-10-02, before those runs: Read from Google's server on that day: (1) `https://dl.google.com/credentialprovider/gcpwstandaloneenterprise64.msi` answered 200 with no redirect, 47382528 bytes, last modified 2026-10-02 08:45 GMT; (2) the 32-bit file beside it, `gcpwstandaloneenterprise.msi`, is 25264128 bytes; the recipe takes the 64-bit file only, kept under the file name of the address. NOT established: that Google publishes no hash for this file and that no signature check exists for it (the writer knows of none); that Google's server answers the questions that AutoPkg asks about a changed file (a last-modified date was seen, nothing else was looked at); the silent install of the MSI on a PC. The first install on a test PC is the check of what is NOT established. When a run fails, STOP: nothing was written (a run that fails before the import writes nothing). Read the real address in a browser, correct the recipe, and only then look at the trust information. Never accept new trust information first to make a failure go away.**
+**Status. The download is verified by its signature, not by a hash (no vendor hash is used): the step `AuthenticodeVerifier` checks that the MSI carries a valid, timestamped Authenticode signature of Google LLC (see "What protects, and what does not"), and the importers then accept a real run. The signature step ran under AutoPkg 2.9.0 on 2026-12-11 in the download recipe alone (a scratch copy, run by path): it printed "Signature verified" for gcpwstandaloneenterprise64.msi, signed by CN=Google LLC, O=Google LLC, L=Mountain View, ST=California, C=US, timestamp Jul 7 04:40:08 2026 GMT. NOT established: the package tool's recipe (`GCPW.pcman`) and the Cimian recipe (`GCPW.cimian`) with the step, a published import with it, and an install of the MSI on a PC. Before the step existed the shared importer REFUSED a real run of this recipe, and the rest of this paragraph was written then: where it speaks of an unverified download or of the refusal, it describes the recipe as it was on 2026-10-04. Run on 2026-10-04 under AutoPkg 2.9.0, as follows. No item with the GCPW installer existed in the package tool's repository, so the first import (the command of step a.3 below, run with `--no-prompt` and `--build`) made the item `gcpw` (an MSI item, version `150.0.7871.100` read from the MSI, architectures `x64`, no icon because the repository had none for it) in the catalog `Production`; `gcpw` was the right name, and the override needed no change of `PCMAN_TEMPLATE`. The override of `GCPW.pcman` (`make-override` with `--override-dir`, `ParentRecipe` right, `verify-trust-info` OK, `pcman_dry_run` false) then ran for real: the download went through, and the importer REFUSED the run with `The download was not verified: no step of the recipe set checksum_verified together with the checksum_sha256 of this file. Nothing was published. ...` (exit 70), which is what an unverified download must get; `pcman_allow_unverified` was not set. The override downloaded the file again about ten minutes after the first import, and its hash was the imported file's. The hand-import form `pcman import <file> --template gcpw --no-prompt --if-new --dry-run` printed `Nothing new: gcpw <version> exists already ...` with exit 3. `pcman catalogs` ran once for all the new items together (2026-10-04): the tool's configured command ran `makecatalogs` on the repository's server, with exit 0, and wrote the catalogs `All` and `Production`, 106 items each. The MSI's own upgrade code was read at the import; the silent install is the client's (`/qn /norestart` for an MSI) and was NOT tested on a PC. Still NOT established after those runs: that the MSI installs silently on a PC; any install. (The 2026-12-11 run above is the one run with the signature step.) Some facts of the source were fetched by the writer on 2026-10-02, before those runs: Read from Google's server on that day: (1) `https://dl.google.com/credentialprovider/gcpwstandaloneenterprise64.msi` answered 200 with no redirect, 47382528 bytes, last modified 2026-10-02 08:45 GMT; (2) the 32-bit file beside it, `gcpwstandaloneenterprise.msi`, is 25264128 bytes; the recipe takes the 64-bit file only, kept under the file name of the address. NOT established: that Google publishes no hash for this file; that Google's server answers the questions that AutoPkg asks about a changed file (a last-modified date was seen, nothing else was looked at); the silent install of the MSI on a PC. The first install on a test PC is the check of what is NOT established. When a run fails, STOP: nothing was written (a run that fails before the import writes nothing). Read the real address in a browser, correct the recipe, and only then look at the trust information. Never accept new trust information first to make a failure go away.**
 
-**Not verified. The download is NOT verified: Google publishes no hash for the file, and the shared signature check (`AuthenticodeVerifier`) is not part of this recipe. Because of this the shared importer REFUSES a real run of this recipe (nothing is published) unless the override sets `pcman_allow_unverified` to true. Do not set it before a signature check is part of this recipe. Until then run the dry run only, and import by hand after a person has checked the file: `pcman import <file> --template gcpw` (no `--version` for an MSI; use the real item name when it is not `gcpw`). A real run of this recipe was REFUSED on 2026-10-04 (see the status line above), and nothing has been installed on a PC. The Windows overrides folder is not one of AutoPkg's override folders, so every override command here carries `--override-dir`: see the paragraph below.**
+**The Windows overrides folder is not one of AutoPkg's override folders, so every override command here carries `--override-dir`: see the paragraph below.**
 
 | Recipe | Identifier | What it does |
 | --- | --- | --- |
-| `GCPW-Win.download.recipe` | `com.github.serrc-techops.download.GCPW-Win` | Downloads the Google Credential Provider for Windows enterprise installer that Google serves at a fixed address (the 64-bit MSI), kept under the file name of the address. It has no hard check |
+| `GCPW-Win.download.recipe` | `com.github.serrc-techops.download.GCPW-Win` | Downloads the Google Credential Provider for Windows enterprise installer that Google serves at a fixed address (the 64-bit MSI), kept under the file name of the address. Then checks its signature with `AuthenticodeVerifier` |
 | `GCPW.cimian.recipe` | `com.github.serrc-techops.cimian.GCPW` | Parent: the download recipe. Hands the file to `CimianImporter`, which publishes it as a new version of the item into any Cimian repository (a copy of the repository's newest pkginfo of the item, with what belongs to the installer file replaced), or says that nothing is new |
 | `GCPW.pcman.recipe` | `com.github.serrc-techops.pcman.GCPW` | Parent: the download recipe. Hands the file to the package tool (`pcman`), which publishes it as a new version of the template item, or says that nothing is new |
 
@@ -25,21 +25,49 @@ Below, `pcman` stands for
 
 ## What protects, and what does not
 
-Nothing proves that the downloaded file is what Google published: there is no vendor
-hash, and the shared signature check (`AuthenticodeVerifier`) is not part of this recipe. The shared importer knows this: no step of
-the recipe sets `checksum_verified` with the hash of the file, so a real run is refused
-before the package tool starts. Two checks of the package tool remain. They do not
-replace a verification.
+The download is verified by its signature. Right after `EndOfCheckPhase` the shared step `AuthenticodeVerifier`
+(see `../Win-SharedProcessors/README.md`) checks the downloaded MSI with `osslsigncode`, and stops the run unless
+all of this holds:
 
-- **The same product.** The package tool refuses an MSI whose upgrade code
-  differs from the template's. So another product cannot be published under the
-  name of this template.
-- **The label.** The recipe gives no version label. For an MSI the package tool
-  takes the MSI's own ProductVersion and refuses a label that is not the MSI's
-  own version.
+- the signature covers the content of every stream of the MSI, and through the stream
+  `MsiDigitalSignatureEx` (required) the streams' metadata. The compound file around the streams is not
+  checked: bytes after the last sector, in the unused part of a sector or in an unused directory entry pass
+  (see "An MSI's container is not checked" in the shared README), so the MSI's streams are Google's, but
+  not necessarily every byte of the file;
+- the certificate that signed has the subject fields `CN=Google LLC`, `O=Google LLC`, `L=Mountain View`,
+  `ST=California`, `C=US` (the recipe names exactly these five fields, and each is compared exactly; the certificate's
+  other fields are not compared). When Google's next certificate names another place, the step stops the run until
+  a person has looked and changed the recipe: that is intended;
+- its chain and the chain of its timestamp end in the pinned root `digicert-trusted-root-g4` (DigiCert Trusted
+  Root G4);
+- the signature has a timestamp that the tool verified, and the CRL of the signing certificate and of
+  the timestamp's certificate could be read and does not list them.
 
-An MSI of the right product with other content (a changed file of the vendor, or a
-changed download on the way) would pass both checks.
+The step outputs `signature_verified` and `signature_sha256` (the hash of the MSI), and both importers
+accept a real run only when that hash is the hash of the file they import.
+
+**What the run on 2026-12-11 showed.** The signature step ran under AutoPkg 2.9.0 on 2026-12-11 in the download recipe alone (a scratch copy, run by path): it printed `Signature verified` for `gcpwstandaloneenterprise64.msi`, signed by CN=Google LLC, O=Google LLC, L=Mountain View, ST=California, C=US, timestamp Jul 7 04:40:08 2026 GMT. The run was the download recipe alone, not an import.
+
+**What is NOT established.** the package tool's recipe (`GCPW.pcman`) and the Cimian recipe (`GCPW.cimian`) with the step, a published import with it, and an install of the MSI on a PC.
+
+**What the signature does not prove.** That the release is harmless: a bad release that Google itself
+signed passes. That Google's key was not stolen before the certificate was revoked. That a certificate
+revoked within the last CRL period is caught (the CRL comes over HTTP, and an older one that is still valid can
+be handed over). The revocation of the intermediate certificate (only the signing certificate's CRL is read).
+That it is the newest release: the step passes any file that Google signed, also an older release served again
+at the address. **The step needs `osslsigncode`** (`brew install osslsigncode`) and HTTP access to the CRL
+addresses in the certificates; without either it stops the run, also a dry run.
+
+The checks below remain beside the signature:
+
+- **The same product.** The importers refuse an MSI whose upgrade code differs from the template's (the
+  generic importer unless the override sets `cimian_allow_product_change`). So another product cannot be
+  published under the name of this template.
+- **The label.** The recipe gives no version label. For an MSI the importers take the MSI's own ProductVersion
+  and the package tool refuses a label that is not the MSI's own version.
+
+Without the signature step, an MSI of the right product with other content (a changed file of the vendor, or a
+changed download on the way) would pass both of these.
 
 ## Run every override with `--override-dir`
 
@@ -55,7 +83,7 @@ An override that was made from this recipe before the recipes were separated fro
 
 **Line numbers.** A file and a line of the Cimian client that this section names (for example `InstallerService.cs:936`) are from `windowsadmins/cimian` at commit `e10498b`, read on 2026-10-04 and not checked against a later version.
 
-**The download of this program is NOT verified** (see the status line above, which speaks of `pcman_allow_unverified` for the package tool's way). For this way the same rule holds with the input `cimian_allow_unverified`: `CimianImporter` REFUSES a real run of a download that no step verified (nothing is published) unless the override sets `cimian_allow_unverified` to true. Do not set it before a verification step exists. A dry run is allowed, and prints a `WARNING: the download was NOT verified` line.
+**The download of this program is verified by its signature** (see "What protects, and what does not"). `CimianImporter` accepts a real run because the step `AuthenticodeVerifier` set `signature_verified` with the hash of the MSI. Without that step it would refuse a real run (nothing is published).
 
 ### 1. What must exist first
 
@@ -109,7 +137,7 @@ followed by the NOTE and WARNING lines about what is carried from the template, 
 
 If the run stops before this, with an error from the download recipe's steps, nothing was written: read the error, and correct the recipe, never the trust information first.
 
-### 4. Switch a real run on (NOT YET: see the status line)
+### 4. Switch a real run on
 
     /usr/libexec/PlistBuddy -c 'Add :Input:cimian_dry_run bool false' \
         <the Windows overrides folder>/GCPW.cimian.recipe
@@ -117,12 +145,7 @@ If the run stops before this, with an error from the download recipe's steps, no
 
 The trust check still reports OK: a change of the `Input` does not break trust. Do not use `-k cimian_dry_run=false` instead: on the command line it applies to every recipe of that run.
 
-**Not yet.** This download has no verification step, so `CimianImporter` refuses the real run below until the override also sets `cimian_allow_unverified` to true, which a person decides only after the file was checked by hand, and which is then written in the override's `Input`, never in the recipe:
-
-    /usr/libexec/PlistBuddy -c 'Add :Input:cimian_allow_unverified bool true' \
-        <the Windows overrides folder>/GCPW.cimian.recipe
-
-With it the run prints `WARNING: published WITHOUT a verified download` and the report row says `published, NOT verified`.
+That one line is enough: the signature step verifies the download.
 
 ### 5. The real run, the catalogs, the second run
 
@@ -252,46 +275,29 @@ repository (the lines of the 7-Zip rehearsal, with this program's name; they wer
 NOT seen for this recipe, and the version is the MSI's own):
 
     WARNING: DRY RUN. Nothing was written, because pcman_dry_run is on. ...
-    WARNING: the download was NOT verified: no step of the recipe set checksum_verified together with the checksum_sha256 of this file, or signature_verified together with the signature_sha256 of this file. ...
     Dry run: the package tool wrote nothing (pcman_dry_run is on):
     Name   Version  Catalogs    Result
-    gcpw   <the MSI's own version>  Production  dry run, nothing written, NOT verified
+    gcpw   <the MSI's own version>  Production  dry run, nothing written
 
 The plan itself is not printed. The repository is unchanged. If the current
 version is in the repository already (the template was made from it), the line is
 `Nothing new: ... is in the repository already. Nothing was written.` instead.
 That is correct.
 
-## d. Switch a real run on (NOT YET: see the second paragraph at the top)
+## d. Switch a real run on
 
-A real run of this recipe is refused. `pcman_dry_run` set to false is not enough:
-
-    The download was not verified: no step of the recipe set checksum_verified together
-    with the checksum_sha256 of this file, or signature_verified together with the
-    signature_sha256 of this file. Nothing was published. Publish by hand after checking
-    the file, or set pcman_allow_unverified to true in the override.
-
-**The right way for now: import by hand.** A person checks the file first. The command
-is the same for every new version. It uses the template, so it makes no second item:
-
-    pcman import <the file> --template gcpw
-
-Do not add `--version` for an MSI: the package tool takes the MSI's own version. Then
-`pcman catalogs` (step e.3).
-
-**Only after the signature check exists, or when a person has decided to accept an
-unverified download:** the override allows it. Both lines are needed.
+The signature step verifies the download, so one line in the override is enough:
 
     /usr/libexec/PlistBuddy -c 'Add :Input:pcman_dry_run bool false' \
-        <the Windows overrides folder>/GCPW.pcman.recipe
-    /usr/libexec/PlistBuddy -c 'Add :Input:pcman_allow_unverified bool true' \
         <the Windows overrides folder>/GCPW.pcman.recipe
     autopkg verify-trust-info --override-dir=<the Windows overrides folder> <the Windows overrides folder>/GCPW.pcman.recipe
 
 A change of the `Input` does not break trust (rehearsed with 7-Zip). Do not use `-k`
-instead: on the command line it applies to every recipe of that run. A run then prints
-`WARNING: published WITHOUT a verified download ...` at any verbosity, and the report's
-row says `published, NOT verified`.
+instead: on the command line it applies to every recipe of that run.
+
+If a run stops at the signature step, the file is not published: read the step's message, and do not work around it.
+Import by hand only after a person has checked the file (`pcman import <the file> --template gcpw`; no `--version`
+for an MSI, the package tool takes the MSI's own version; then `pcman catalogs`, step e.3 below). It uses the template, so it makes no second item.
 
 ## e. The real run, the catalogs, the second run
 
@@ -299,12 +305,11 @@ row says `published, NOT verified`.
 
        autopkg run --override-dir=<the Windows overrides folder> <the Windows overrides folder>/GCPW.pcman.recipe
 
-   Only after both lines of step d. Expected: `Published gcpw ...`, the warning
-   `published WITHOUT a verified download`, and the table
+   Expected (read here from the code and the tests, NOT seen for this recipe): `Published gcpw ...` and the table
 
        The following versions were published by the package tool:
        Name   Version  Catalogs    Result
-       gcpw   <the MSI's own version>  Production  published, NOT verified
+       gcpw   <the MSI's own version>  Production  published
 
    The repository then has the MSI under `pkgs/` and its pkginfo under
    `pkgsinfo/`. The item file of the template is not changed.
@@ -368,9 +373,8 @@ From this folder, no AutoPkg and no network needed:
 
     python3 -m unittest discover -s tests -t tests
 
-They check that both files are property lists, that the Description of both recipes
-and the top of this README say that the download is not verified, that a real run is
-refused, and that nothing was rehearsed and what was fetched, that this README states no hash, that every
+They check that the three recipes are property lists, that the download recipe has the step `AuthenticodeVerifier` after `EndOfCheckPhase`, on the downloaded file, with Google's fields and the pinned root, that the Description of both recipes
+and the top of this README say that the download is verified by its signature and what that does not prove, that the status line says in one sentence what the 2026-12-11 run was and in one what is not established, that this README states no hash, that every
 argument is an input that the shared processor declares, that the address is the 64-bit
 enterprise MSI and its file name ends in `.msi`, that no recipe sets
 `pcman_version` for an MSI, that this README has no `make-override` without
