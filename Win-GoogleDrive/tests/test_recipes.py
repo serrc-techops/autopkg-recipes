@@ -10,8 +10,8 @@ sure that the step is where it belongs, with Google's name and the pinned roots,
 the Description of every recipe and the README say what it proves and what not, and
 that no recipe invents a checksum.
 
-The signature step was added on 2026-12-10 and has not run under AutoPkg yet: a test
-pins that one sentence, so that it is replaced after the first run. Some facts of the
+The signature step was added on 2026-12-10 and ran under AutoPkg 2.9.0 that day in the package tool's recipe: it verified the download, and the import was published: a test
+pins that one sentence. Some facts of the
 source were fetched by the writer on 2026-10-02 (the address, the size and the date of
 the file): the README's first paragraph says which, and a test checks it. The version label is
 read from the EXE by the shared processor WindowsExeVersion: the tests check that
@@ -56,9 +56,10 @@ SUPPLIED_BY_THE_MACHINE = {"PcmanImporter": {"pcman_root"}}
 # Inputs that must never appear in a recipe of this repository.
 NEVER_IN_A_RECIPE = ("pcman_root", "pcman_dry_run", "pcman_python", "pcman_path", "pcman_cimian_repo",
                      "pcman_config", "pcman_cimian_catalogs", "pcman_state_dir", "pcman_timeout")
-# The one sentence that says that the step has not run. After its first run under AutoPkg it is replaced here
-# and in the three recipes and the README.
-NOT_RUN_SENTENCE = "The signature step was added on 2026-12-10 and has not run under AutoPkg yet."
+# The one sentence that says that the step ran under AutoPkg 2.9.0 in the package tool's recipe (here and in the
+# download recipe, the package tool's recipe and the README), and the one of the Cimian recipe, which was not run.
+CIMIAN_SENTENCE = "The signature step was added on 2026-12-10 and ran under AutoPkg 2.9.0 that day in the other import recipe of this folder, not in this one: it verified the download, and that import was published. This recipe was NOT run with the step."
+NOT_RUN_SENTENCE = "The signature step was added on 2026-12-10 and ran under AutoPkg 2.9.0 that day in the package tool's recipe: it verified the download, and the import was published."
 SIGNER = {"CN": "Google LLC", "O": "Google LLC", "L": "Mountain View", "ST": "California", "C": "US"}
 HEX_64 = re.compile(r"(?i)\b[0-9a-f]{64}\b")
 # File names of recipes in repositories that the build machine has (read in the
@@ -338,8 +339,9 @@ class SignatureTests(unittest.TestCase):
         for text in (cimian, pcman):
             self.assertIn("published, NOT verified", text)
             self.assertIn("so a real run needs only the dry-run switch of the override", text)
-            self.assertIn(NOT_RUN_SENTENCE, text)
             self.assertNotIn("NOT rehearsed", text)
+        self.assertIn(NOT_RUN_SENTENCE, pcman)
+        self.assertIn(CIMIAN_SENTENCE, cimian)
 
     def test_the_pcman_description_says_what_is_not_established_about_what_still_protects(self):
         text = flat(load(PCMAN)["Description"])
@@ -381,9 +383,10 @@ class SignatureTests(unittest.TestCase):
             self.assertIn(needle, signature)
         self.assertNotIn("The download is NOT verified", signature)
         self.assertNotIn("Do not set it before", signature)
-        # the sentence is in one place of the README only, so that it can be replaced
+        # the sentence is in two places of the README only
         self.assertEqual(read(README).count(NOT_RUN_SENTENCE), 2)  # the paragraph and "Read on 2026-12-10"
         self.assertEqual(signature.count(NOT_RUN_SENTENCE), 1)
+        self.assertEqual(signature.count("The Cimian recipe (`GoogleDrive.cimian`) was NOT run with the step, and the version that the run published (the four numbers 134, 0, 1 and 0 joined by dots) was not installed on a PC."), 1)
 
     def test_the_status_line_says_what_was_fetched_and_what_was_not_established(self):
         status = [line for line in read(README).splitlines() if line.startswith("**Status.")][0]
@@ -443,7 +446,8 @@ class SignatureTests(unittest.TestCase):
                        "**Read on 2026-12-10**", "`GoogleDriveSetup.exe`, 280797848 bytes",
                        "2026-11-09 22:08:15 GMT", "`DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1`",
                        "`DigiCert SHA256 RSA4096 Timestamp Responder 2026 1`",
-                       "What the step prints for this file is not known until it has run",
+                       "**What the run on 2026-12-10 showed.**", "AuthenticodeVerifier: Signature verified:",
+                       "**What is NOT established.** That the Cimian recipe accepts the file with the step",
                        "**What the signature does not prove.**",
                        "a bad release that Google itself signed passes",
                        "only the signing certificate's CRL is read",
@@ -461,7 +465,7 @@ class SignatureTests(unittest.TestCase):
                      "What remains does not replace a verification",
                      "a real run is refused before the package tool starts"):
             self.assertNotIn(gone, text)
-        # nothing says that the verifier accepted the file: it has not run on it
+        # nothing claims more than the run showed
         for claim in ("it passed", "the step passed", "was accepted by the step", "Checked on"):
             self.assertNotIn(claim, text)
 
@@ -738,7 +742,7 @@ class ReadmeTests(unittest.TestCase):
         self.assertIn("carries `--override-dir`", self.text)
         self.assertIn("A real run of this recipe was REFUSED on 2026-10-04, before that step was part of the recipe (see the status line above), and nothing has been installed on a PC", self.text)
         self.assertNotIn("has NOT been run by anyone", self.text)
-        self.assertIn("NOT seen for this recipe", self.text)
+        self.assertIn("the signature line was seen on 2026-12-10 in this recipe's dry run", self.text)
 
     def test_the_readme_says_what_to_do_when_the_server_does_not_answer_the_changed_file_question(self):
         self.assertIn("whether this server answers that question is NOT established", self.text)

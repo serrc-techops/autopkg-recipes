@@ -20,8 +20,8 @@ version by the scheme that Adobe's download server was seen to use:
 where <packed> is the version with its dots removed (2600221931) and the
 language is en_US or MUI. These are the 32-bit installers. Whether Adobe offers
 an installer for x64 under another scheme is NOT established. Adobe publishes
-no hash for the installer, so this processor outputs none: the download is not
-verified by any step.
+no hash for the installer, so this processor outputs none: the download is
+verified by the signature step of the download recipe, not by a hash.
 
 The processor outputs:
 

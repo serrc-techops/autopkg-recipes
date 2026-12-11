@@ -7,7 +7,7 @@ by hand after the three real answers of 2026-10-02 (301, 307, 302), with the
 version and the file name of that day; the signed address of the third answer
 is made up and is never fetched. A test that reads them is still a real test
 of the parser, but it proves nothing about what Foxit's servers answer today:
-the first run on the build Mac is that check.
+a run of the recipe on the build Mac is that check.
 """
 import email.message
 import http.client

@@ -5,8 +5,8 @@ THE EXCERPT IS WRITTEN BY HAND. adobe_products_excerpt.json was written by hand
 after the real answer of 2026-10-02, not saved from the real server: the shape
 of `products.reader` and `products.dcPro` is the real one, the other keys are
 cut and the add-on is made up. A test that reads it is still a real test of the
-parser, but it proves nothing about what Adobe's endpoint answers today: the
-first run on the build Mac is that check.
+parser, but it proves nothing about what Adobe's endpoint answers today: a run
+of the recipe on the build Mac is that check.
 """
 import io
 import json

@@ -8,8 +8,8 @@ processors is compared with what that processor declares: the shared ones
 Foxit publishes no hash: the download is verified by its Authenticode signature
 (the shared AuthenticodeVerifier, tested in its own folder). The tests make sure
 that the step is there, that its arguments are ones the processor declares, that
-the Descriptions and the README say what it proves and that it has not run under
-AutoPkg yet, and that no recipe sets a verified flag or an allowance itself. The label of the EXE is read from the file
+the Descriptions and the README say what it proves and where it ran under
+AutoPkg, and that no recipe sets a verified flag or an allowance itself. The label of the EXE is read from the file
 itself by the shared WindowsExeVersion step; the tests check its place in the
 chain and, with a small PE file built in a temporary folder, the chain as a whole.
 """
@@ -298,7 +298,7 @@ class RecipeFileTests(unittest.TestCase):
         self.assertIn("2026.2.1.39815", text)
         self.assertIn("first three parts", text)
         self.assertIn("were read from Foxit's servers on 2026-10-02", text)
-        self.assertIn("NOT run with AutoPkg", text)
+        self.assertIn("the recipe ran under AutoPkg on 2026-10-04 without the signature step (see the README)", text)
         cimian = re.sub(r"\s+", " ", load(PCMAN)["Description"])
         self.assertIn("EXE", cimian)
         self.assertIn("version label", cimian)
@@ -316,7 +316,7 @@ class RecipeFileTests(unittest.TestCase):
 
 SIGNER = {"CN": "FOXIT SOFTWARE INC.", "O": "FOXIT SOFTWARE INC.", "L": "Fremont", "ST": "California", "C": "US"}
 ROOT = "digicert-trusted-root-g4"
-NOT_RUN_SENTENCE = "The signature step was added on 2026-12-10 and has not run under AutoPkg yet."
+NOT_RUN_SENTENCE = "The signature step was added on 2026-12-10 and ran under AutoPkg 2.9.0 that day in the package tool's recipe: it verified the download, and the import was published."
 
 
 def flat(text):
@@ -447,9 +447,15 @@ class SignatureTests(unittest.TestCase):
             self.assertIn(needle, flat(status))
         self.assertNotIn("The download is NOT verified", status)
 
-    def test_the_not_run_sentence_is_in_the_readme_once_and_nowhere_else_in_it(self):
+    def test_the_sentence_that_the_step_ran_is_in_the_readme_once_and_the_cimian_recipe_says_it_did_not(self):
         self.assertEqual(flat(read(README)).count(NOT_RUN_SENTENCE), 1)
-        self.assertEqual(flat(read(README)).count("has not run under AutoPkg yet"), 1)
+        self.assertEqual(flat(read(README)).count("has not run under AutoPkg"), 0)
+        self.assertEqual(flat(read(README)).count("The Cimian recipe (`FoxitReader.cimian`) was NOT run with the step, and the version that the run published (2026.2.2.39862) was not installed on a PC."), 1)
+        self.assertIn("AuthenticodeVerifier: Signature verified:", flat(read(README)))
+        self.assertIn("(2 signatures); SHA-256 <hash>", flat(read(README)))
+        self.assertEqual(flat(load(PCMAN)["Description"]).count(NOT_RUN_SENTENCE), 1)
+        self.assertEqual(flat(load(DOWNLOAD)["Description"]).count(NOT_RUN_SENTENCE), 1)
+        self.assertIn("This recipe was NOT run with the step.", flat(load(CIMIAN)["Description"]))
 
     def test_the_readme_says_what_the_signature_proves_and_what_not(self):
         text = flat(read(README))
@@ -733,7 +739,7 @@ class ReadmeTests(unittest.TestCase):
         self.assertIn("`--install-path` was left out because the path must be read on one PC after an install", self.text[i:i + 600])
 
     def test_the_status_line_says_what_was_fetched_and_what_was_not(self):
-        """The models say "Rehearsed on ...". This folder was NOT run with AutoPkg. The writer's
+        """The models say "Rehearsed on ...". The runs of 2026-10-04 and 2026-12-10 are named in the README. The writer's
         facts were fetched on 2026-10-02: the README opens with a bold paragraph that lists what
         was verified and what is still not."""
         opening = "**Status. Run on 2026-10-04 under AutoPkg 2.9.0, as follows."
@@ -760,7 +766,7 @@ class ReadmeTests(unittest.TestCase):
                        "the version in the address, `2026.2.1`, is its first three parts (one release was compared)"):
             self.assertIn(needle, verified)
         for needle in ("that the next release keeps that relation between the address and the file",
-                       "that the signature step accepts the file under AutoPkg (it has not run there)",
+                       "that the Cimian recipe accepts the file with the step (it was not run with it)",
                        "the host and the lifetime of the signed address",
                        "that another product, language or package type than the defaults has the same layout",
                        "the silent switch on a PC, the install path and an install check", "any install on a PC"):
@@ -782,7 +788,7 @@ class ReadmeTests(unittest.TestCase):
         self.assertIsNone(HEX_64.search(paragraph))
 
     def test_nothing_in_the_readme_claims_a_run_that_did_not_happen(self):
-        for needle in ("Expected, from the code and the rehearsals of the other folders, NOT printed by this recipe yet",
+        for needle in ("Expected, from the code and the rehearsals of the other folders (the signature line was printed by this recipe on 2026-12-10",
                        "(Not run: the lines of the output are not known.)",
                        "Expected (not run)"):
             self.assertIn(needle, self.text)

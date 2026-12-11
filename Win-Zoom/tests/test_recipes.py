@@ -8,8 +8,8 @@ Zoom publishes no hash: the download is verified by its Authenticode signature
 (the shared AuthenticodeVerifier, tested in its own folder). The tests make sure
 that the step is where it belongs, with Zoom's name and the pinned root, that the
 Descriptions and the README say what it proves and what not, and that the one
-sentence that says that the step has not run under AutoPkg yet is there, so that
-it is replaced after the first run. No recipe invents a checksum.
+sentence that says that the step ran under AutoPkg in the package tool's recipe is there,
+and that the Cimian recipe says it was not run with the step. No recipe invents a checksum.
 """
 import os
 import plistlib
@@ -203,9 +203,11 @@ class RecipeFileTests(unittest.TestCase):
                     self.assertNotIn("Testing", value)
 
 
-# The one sentence that says that the signature step has not run under AutoPkg yet. After the first
-# run it is replaced, here and in the three Descriptions and the README, by what was seen.
-NOT_RUN_YET = "The signature step was added on 2026-12-10 and has not run under AutoPkg yet."
+# The one sentence that says that the signature step ran under AutoPkg 2.9.0 in the package tool's recipe (in the
+# download recipe, the package tool's recipe and the README), and the one of the Cimian recipe, which was not run.
+CIMIAN_NOT_RUN = "The signature step was added on 2026-12-10 and ran under AutoPkg 2.9.0 that day in the other import recipe of this folder, not in this one: it verified the download, and that import was published. This recipe was NOT run with the step."
+README_CIMIAN_NOT_RUN = "The Cimian recipe (`Zoom.cimian`) was NOT run with the step, and the version that the run published (7.2.51704) was not installed on a PC."
+NOT_RUN_YET = "The signature step was added on 2026-12-10 and ran under AutoPkg 2.9.0 that day in the package tool's recipe: it verified the download, and the import was published."
 SIGNER = {"CN": "Zoom Communications, Inc.", "O": "Zoom Communications, Inc.", "L": "San Jose",
           "ST": "California", "C": "US"}
 
@@ -267,18 +269,20 @@ class SignatureTests(unittest.TestCase):
                        "not the intermediate's", "needs osslsigncode"):
             self.assertIn(needle, text)
 
-    def test_the_sentence_that_the_step_has_not_run_under_autopkg_is_in_every_description_and_the_readme(self):
-        for path in (DOWNLOAD, CIMIAN, PCMAN):
+    def test_the_sentence_that_the_step_ran_under_autopkg_is_in_the_descriptions_and_the_readme(self):
+        for path in (DOWNLOAD, PCMAN):
             with self.subTest(path=os.path.basename(path)):
                 self.assertEqual(re.sub(r"\s+", " ", load(path)["Description"]).count(NOT_RUN_YET), 1)
+        self.assertEqual(re.sub(r"\s+", " ", load(CIMIAN)["Description"]).count(CIMIAN_NOT_RUN), 1)
         self.assertEqual(re.sub(r"\s+", " ", read(README)).count(NOT_RUN_YET), 2)
+        self.assertEqual(re.sub(r"\s+", " ", read(README)).count(README_CIMIAN_NOT_RUN), 1)
 
     def test_nothing_claims_that_the_verifier_accepted_the_file_or_that_a_digest_is_within_its_default(self):
         for path in (DOWNLOAD, CIMIAN, PCMAN, README):
             text = re.sub(r"\s+", " ", read(path))
             with self.subTest(path=os.path.basename(path)):
                 self.assertNotRegex(text, r"(?i)\bit passed\b")
-                self.assertNotRegex(text.replace("Nothing here says that the verifier accepted this file", ""), r"(?i)verifier accepted")
+                self.assertNotRegex(text, r"(?i)verifier accepted")
                 self.assertNotIn("digest_algorithms", text)
 
     def test_the_child_descriptions_name_the_flag_of_each_importer_for_a_run_without_the_step(self):
@@ -326,7 +330,8 @@ class SignatureTests(unittest.TestCase):
                        "`O=Zoom Communications, Inc.`", "`L=San Jose`", "`ST=California`", "`C=US`", "and no `OU`",
                        "`digicert-trusted-root-g4`", "**Read on 2026-12-10**", "221017600 bytes",
                        "`2026-10-30 15:32:45 GMT`", "not necessarily every byte of the file",
-                       "Nothing here says that the verifier accepted this file",
+                       "**What the run on 2026-12-10 showed.**", "AuthenticodeVerifier: Signature verified:",
+                       "zoom 7.2.51704", "**What is NOT established.** That the Cimian recipe accepts the file",
                        "a bad release that Zoom itself signed passes",
                        "the step stops the run until a person has looked and changed the recipe",
                        "only the signing certificate's CRL is read",

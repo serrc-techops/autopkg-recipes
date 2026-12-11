@@ -8,7 +8,7 @@ Google publishes no hash: the download is verified by its Authenticode signature
 (the shared AuthenticodeVerifier, tested in its own folder). The tests make sure that
 the step is where it belongs, with Google's name and the pinned root, that the
 Description of every recipe and the README say what it proves and what not, that the
-README says in one sentence that the step has not run under AutoPkg yet, and that no
+README says in one sentence that the step ran under AutoPkg in the package tool's recipe, and in one that the Cimian recipe did not, and that no
 recipe invents a checksum. The file is an MSI: no recipe passes a version label.
 """
 import os
@@ -202,7 +202,8 @@ class RecipeFileTests(unittest.TestCase):
 
 
 SIGNER = {"CN": "Google LLC", "O": "Google LLC", "L": "Mountain View", "ST": "California", "C": "US"}
-STATUS_SENTENCE = "The signature step was added on 2026-12-10 and has not run under AutoPkg yet."
+CIMIAN_NOT_RUN_SENTENCE = "The Cimian recipe (`GoogleChrome.cimian`) was NOT run with the step, and the version that the run published (159.0.8154.59) was not installed on a PC."
+STATUS_SENTENCE = "The signature step was added on 2026-12-10 and ran under AutoPkg 2.9.0 that day in the package tool's recipe: it verified the download, and the import was published."
 
 
 class SignatureTests(unittest.TestCase):
@@ -301,8 +302,18 @@ class SignatureTests(unittest.TestCase):
         self.assertNotIn("Do not set it before", status)
 
     def test_the_status_sentence_is_in_the_readme_once(self):
-        """One findable sentence, to be replaced after the first run under AutoPkg."""
+        """One findable sentence: the step ran under AutoPkg 2.9.0 in the package tool's recipe."""
         self.assertEqual(re.sub(r"\s+", " ", read(README)).count(STATUS_SENTENCE), 1)
+        self.assertEqual(re.sub(r"\s+", " ", read(README)).count(CIMIAN_NOT_RUN_SENTENCE), 1)
+
+    def test_the_run_of_2026_12_10_is_in_the_readme_and_the_cimian_recipe_says_it_was_not_run(self):
+        text = re.sub(r"\s+", " ", read(README))
+        for needle in ("**What the run on 2026-12-10 showed.**", "AuthenticodeVerifier: Signature verified:",
+                       "googlechrome 159.0.8154.59", "**What is NOT established.** That the Cimian recipe accepts the file"):
+            self.assertIn(needle, text)
+        self.assertNotIn("has not run under AutoPkg", text)
+        self.assertIn("This recipe was NOT run with the step.", load(CIMIAN)["Description"])
+        self.assertNotIn("NOT run with the step", load(PCMAN)["Description"])
 
     def test_the_readme_says_what_the_signature_proves_and_what_not(self):
         text = re.sub(r"\s+", " ", read(README))

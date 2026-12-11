@@ -10,7 +10,7 @@ Authenticode signature (the shared AuthenticodeVerifier, tested in its own
 folder). The tests make sure that the step is there, after EndOfCheckPhase, with
 the arguments the processor declares and the signer's fields as read on
 2026-12-10, that the Descriptions and the README say what it proves and what it
-does not, and that nobody claims that it ran under AutoPkg.
+does not, and that they say it ran under AutoPkg only in the package tool's recipe.
 The version label of the EXE is read from the file by WindowsExeVersion; the
 chain test builds a small PE file to show that the label that reaches the
 package tool is the file's, not the products file's.
@@ -268,8 +268,11 @@ class RecipeFileTests(unittest.TestCase):
 
 
 SIGNER = {"CN": "Adobe Inc.", "O": "Adobe Inc.", "OU": "Acrobat DC", "L": "San Jose", "ST": "ca", "C": "US"}
-# The one sentence of the README that is to be replaced after the first run under AutoPkg with the step.
-NOT_RUN_SENTENCE = "The signature step was added on 2026-12-10 and has not run under AutoPkg yet."
+# The one sentence of the README (and of the download and package tool recipes) that says that the step ran under
+# AutoPkg 2.9.0 in the package tool's recipe, and the one of the README and the Cimian recipe that says it was not run.
+CIMIAN_NOT_RUN = "The signature step was added on 2026-12-10 and ran under AutoPkg 2.9.0 that day in the other import recipe of this folder, not in this one: it verified the download, and that import was published. This recipe was NOT run with the step."
+README_CIMIAN_NOT_RUN = "The Cimian recipe (`AdobeReader.cimian`) was NOT run with the step, and the version that the run published (26.3.22210.0) was not installed on a PC."
+NOT_RUN_SENTENCE = "The signature step was added on 2026-12-10 and ran under AutoPkg 2.9.0 that day in the package tool's recipe: it verified the download, and the import was published."
 
 
 def flat(text):
@@ -278,7 +281,7 @@ def flat(text):
 
 class SignatureTests(unittest.TestCase):
     """The download is verified by its signature. The step follows EndOfCheckPhase and reads the
-    downloaded file; the recipes say what it proves and that it has not run under AutoPkg."""
+    downloaded file; the recipes say what it proves and where it ran under AutoPkg."""
 
     def step(self):
         steps = [step for step in load(DOWNLOAD)["Process"] if step["Processor"].endswith("/AuthenticodeVerifier")]
@@ -399,6 +402,11 @@ class SignatureTests(unittest.TestCase):
             self.assertFalse({"checksum_verified", "checksum_sha256", "signature_verified", "signature_sha256"}
                              & set(classes[name].output_variables))
 
+    def test_the_descriptions_say_where_the_step_ran_under_autopkg_and_where_not(self):
+        self.assertEqual(flat(load(DOWNLOAD)["Description"]).count(NOT_RUN_SENTENCE), 1)
+        self.assertEqual(flat(load(PCMAN)["Description"]).count(NOT_RUN_SENTENCE), 1)
+        self.assertEqual(flat(load(CIMIAN)["Description"]).count(CIMIAN_NOT_RUN), 1)
+
     def test_the_readme_opens_with_a_bold_status_line(self):
         lines = [line for line in read(README).splitlines() if line.strip()]
         self.assertTrue(lines[0].startswith("# "))
@@ -414,8 +422,9 @@ class SignatureTests(unittest.TestCase):
                        "`digicert-trusted-root-g4`",
                        "`DigiCert SHA256 RSA4096 Timestamp Responder 2026 1`",
                        "`DigiCert Trusted G4 TimeStamping RSA4096 SHA256 2025 CA1`",
-                       "not permanent ones", "Whether the step accepts Adobe's installer is NOT established",
-                       "No run of this recipe has published anything; nothing has been installed on a PC"):
+                       "not permanent ones", README_CIMIAN_NOT_RUN,
+                       "Whether the Cimian recipe accepts Adobe's installer with the step is NOT established",
+                       "The real run of 2026-12-10 published adobereader 26.3.22210.0 in the catalog `Production` (result `published`); nothing has been installed on a PC"):
             self.assertIn(needle, status)
         for stale in ("The download is NOT verified", "is not part of this recipe",
                       "Do not set it before a signature check is part of this recipe",
@@ -430,7 +439,8 @@ class SignatureTests(unittest.TestCase):
                        "the final full stop of the name is part of it",
                        "`serialNumber`, `businessCategory` and `jurisdiction` fields are not compared",
                        "`signature_verified` and `signature_sha256`",
-                       "**Not established.** The step has not run under AutoPkg",
+                       "**What the run on 2026-12-10 showed.**", "AuthenticodeVerifier: Signature verified:",
+                       "**Not established.** That the Cimian recipe accepts the file with the step",
                        "a bad release that Adobe itself signed passes",
                        "only the signing certificate's CRL is read",
                        "**The step needs `osslsigncode`**", "**An older release, signed for real.**",
@@ -692,7 +702,7 @@ class ReadmeTests(unittest.TestCase):
             self.assertIn(needle, step)
 
     def test_the_status_line_says_what_was_fetched_and_what_was_not(self):
-        """This folder was NOT run with AutoPkg. The writer fetched some facts of the source on
+        """The runs of 2026-10-04 and 2026-12-10 are named in the README. The writer fetched some facts of the source on
         2026-10-02: the README opens with a bold paragraph that lists what was verified and
         what is still not."""
         opening = "**Status. Run on 2026-10-04 under AutoPkg 2.9.0, as follows."
@@ -754,7 +764,7 @@ class ReadmeTests(unittest.TestCase):
         self.assertIsNone(HEX_64.search(paragraph))
 
     def test_the_readme_does_not_claim_what_it_did_not_do(self):
-        for needle in ("Expected, from the code and the rehearsals of the other folders, NOT printed by this recipe yet",
+        for needle in ("Expected, from the code and the rehearsals of the other folders (the signature line was printed by this recipe on 2026-12-10",
                        "(Not run: the lines of the output are not known.)",
                        "Expected (not run)"):
             self.assertIn(needle, self.text)
