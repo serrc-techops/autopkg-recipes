@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+    <dict>
+        <key>Description</key>
+        <string>This import is verified by the steps of the download recipe (ChecksumVerifier with the SHA-256 of Microsoft's update feed, and AuthenticodeVerifier: a valid, timestamped signature of Microsoft Corporation under a pinned root), so a real run needs only the dry-run switch of the override. Without those steps the shared importer refuses a real run unless the override sets pcman_allow_unverified to true (the run then publishes with a WARNING, and the report says published, NOT verified). NOT run under AutoPkg: this recipe is new and nothing of it has run. Hands the downloaded OneDrive installer (OneDriveSetup.exe, an EXE) to the package tool (pcman), which publishes it as a new version of the template item into the Cimian repository, or says that nothing is new. For an EXE the package tool is given the version label: the recipe passes the version that the download recipe's WindowsExeVersion step read from the signed file's own version resource, after it checked that the resource names the product Microsoft OneDrive of the company Microsoft Corporation and that the version equals the feed's currentversion (26.213.1101.0009 on 2026-12-11, with its leading zeros; the client reads 0009 and 9 as the same number). Whether the version that the installed program reports is the same is NOT established, and whether the package tool checks that an EXE is the same product as the template was NOT established. The template name is onedrive by default; a person may choose another in the override's Input (PCMAN_TEMPLATE). This is a dry run, which writes nothing, until the recipe's override sets pcman_dry_run to false.</string>
+        <key>Identifier</key>
+        <string>com.github.serrc-techops.pcman.OneDrive</string>
+        <key>Input</key>
+        <dict>
+            <key>NAME</key>
+            <string>OneDrive</string>
+            <key>PCMAN_TEMPLATE</key>
+            <string>onedrive</string>
+        </dict>
+        <key>MinimumVersion</key>
+        <string>1.0.0</string>
+        <key>ParentRecipe</key>
+        <string>com.github.serrc-techops.download.OneDrive-Win</string>
+        <key>Process</key>
+        <array>
+            <dict>
+                <key>Processor</key>
+                <string>com.github.serrc-techops.PcmanProcessors/PcmanImporter</string>
+                <key>Arguments</key>
+                <dict>
+                    <key>pathname</key>
+                    <string>%pathname%</string>
+                    <key>pcman_template</key>
+                    <string>%PCMAN_TEMPLATE%</string>
+                    <key>pcman_version</key>
+                    <string>%version%</string>
+                </dict>
+            </dict>
+        </array>
+    </dict>
+</plist>

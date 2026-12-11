@@ -15,7 +15,7 @@ processor like this: `com.github.serrc-techops.SharedProcessors/<Processor>`.
 | --- | --- |
 | `CimianImporter.py` | Publishes a downloaded `.msi`, `.exe` or app package (`.msix`, `.appx`, `.msixbundle`, `.appxbundle`) as a new version into a Cimian repository. The last step of a recipe. It is to a Cimian repository what AutoPkg's `MunkiImporter` is to a Munki repository |
 | `ChecksumVerifier.py` | Stops the recipe when a file does not have the SHA-256 that its publisher gives |
-| `AuthenticodeVerifier.py` | Stops the recipe unless a downloaded `.exe`, `.msi`, `.msix` or `.appx` carries a valid, timestamped Authenticode signature of the expected publisher, under a root that the recipe names. The `.pem` files `digicert-trusted-root-g4.pem`, `globalsign-code-signing-root-r45.pem`, `globalsign-root-r6.pem` and `microsoft-identity-verification-root-2020.pem` beside it are those public roots. It needs `osslsigncode` |
+| `AuthenticodeVerifier.py` | Stops the recipe unless a downloaded `.exe`, `.msi`, `.msix` or `.appx` carries a valid, timestamped Authenticode signature of the expected publisher, under a root that the recipe names. The `.pem` files `digicert-trusted-root-g4.pem`, `globalsign-code-signing-root-r45.pem`, `globalsign-root-r6.pem`, `microsoft-identity-verification-root-2020.pem` and `microsoft-root-2010.pem` beside it are those public roots. It needs `osslsigncode` |
 | `GitHubAssetDigest.py` | Reads the SHA-256 that GitHub records for a release asset |
 | `GitHubNewestReleaseGuard.py` | Stops the recipe when the release that `GitHubReleasesInfoProvider` selected is not the newest one, so that a vendor's new spelling of a file name cannot send the recipe back to an old release unseen |
 | `WindowsExeVersion.py` | Reads the version of a downloaded `.exe` from the file itself, for the version label that `CimianImporter` needs |
@@ -723,6 +723,7 @@ GlobalSign's and Microsoft's pages give only SHA-1 thumbprints, so for those the
 | `globalsign-code-signing-root-r45` | GlobalSign Code Signing Root R45, a root for code signing only | 2045-03-18 |
 | `globalsign-root-r6` | GlobalSign Root CA - R6. A timestamp chain of GlobalSign's "Timestamping Root R45" reaches it through the cross-certificate that the timestamps carry | 2034-12-10 |
 | `microsoft-identity-verification-root-2020` | Microsoft Identity Verification Root Certificate Authority 2020, the root of Microsoft's signing service for other publishers and of its timestamps | 2045-04-16 |
+| `microsoft-root-2010` | Microsoft Root Certificate Authority 2010, a root of Microsoft's own code signing ("Microsoft Windows Code Signing PCA 2024", seen on OneDrive's installer) and of its timestamps ("Microsoft Time-Stamp PCA 2010"). Taken on 2026-12-11 from `https://www.microsoft.com/pki/certs/MicRooCerAut_2010-06-23.crt` (the address that the PCA's own certificate names); its SHA-1 compared with Microsoft's PKI repository page, `https://www.microsoft.com/pkiops/docs/repository.htm` (no Microsoft page with its SHA-256 was found) | 2035-06-23 |
 
 **The timestamp authority.** Only its root is pinned: any certificate with the time-stamping purpose under the
 named timestamp root can timestamp. That matters only together with a stolen publisher key (a timestamp dated

@@ -1155,6 +1155,29 @@ class PinnedRootTests(unittest.TestCase):
                 self.assertEqual(serial, certificate.serial)
                 self.assertEqual(certificate.issuer_fields, certificate.subject)
 
+    def test_every_pinned_root_has_one_row_in_the_readmes_table(self):
+        with open(os.path.join(PROCESSOR_DIR, "README.md"), "r", encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+        for name in authenticode.PINNED_ROOTS:
+            with self.subTest(root=name):
+                self.assertEqual(len([line for line in lines if line.startswith("| `%s` | " % name)]), 1)
+
+    def test_the_microsoft_root_2010_is_that_root_and_valid_until_2035(self):
+        der, _ = authenticode.load_root("microsoft-root-2010")
+        data = memoryview(der)
+        certificate = authenticode.Certificate(data, authenticode.elements(data, 0, len(data))[0])
+        self.assertEqual(authenticode.name_fields(certificate.subject, "CN"), ["Microsoft Root Certificate Authority 2010"])
+        self.assertEqual(authenticode.name_fields(certificate.subject, "O"), ["Microsoft Corporation"])
+        self.assertEqual(authenticode.name_fields(certificate.subject, "L"), ["Redmond"])
+        self.assertEqual(authenticode.name_fields(certificate.subject, "ST"), ["Washington"])
+        self.assertEqual(authenticode.name_fields(certificate.subject, "C"), ["US"])
+        self.assertEqual(hashlib.sha1(der).hexdigest(), "3b1efd3a66ea28b16697394703a72ca340a05bd5")
+        with open(os.path.join(PROCESSOR_DIR, "README.md"), "r", encoding="utf-8") as handle:
+            row = [line for line in handle.read().splitlines() if line.startswith("| `microsoft-root-2010` | ")][0]
+        self.assertTrue(row.endswith("| 2035-06-23 |"))
+        self.assertIn("https://www.microsoft.com/pki/certs/MicRooCerAut_2010-06-23.crt", row)
+        self.assertIn("https://www.microsoft.com/pkiops/docs/repository.htm", row)
+
     def test_every_pinned_root_file_is_beside_the_processor_and_nothing_else_is(self):
         files = sorted(name for name in os.listdir(PROCESSOR_DIR) if name.endswith(".pem"))
         expected = sorted([filename for filename, _ in authenticode.PINNED_ROOTS.values()] +

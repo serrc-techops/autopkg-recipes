@@ -120,6 +120,11 @@ PINNED_ROOTS = {
         "microsoft-identity-verification-root-2020.pem",
         "5367f20c7ade0e2bca790915056d086b720c33c1fa2a2661acf787e3292e1270",
     ),
+    # Microsoft Root Certificate Authority 2010 (self-signed, 2010-06-23 to 2035-06-23).
+    "microsoft-root-2010": (
+        "microsoft-root-2010.pem",
+        "df545bf919a2439c36983b54cdfc903dfa4f37d3996d8d84b4c31eec6f3c163e",
+    ),
 }
 ROOTS_FOLDER = os.path.dirname(os.path.abspath(__file__))
 MAX_PEM_CHARS = 64 * 1024

@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+    <dict>
+        <key>Description</key>
+        <string>This download is verified twice: by the SHA-256 that Microsoft's update feed gives for the file, and by the file's Authenticode signature. NOT run under AutoPkg: this recipe is new and nothing of it has run with AutoPkg, the package tool, a share or a PC; the feed and the file were read on 2026-12-11. Downloads the 64-bit OneDrive installer for Windows (OneDriveSetup.exe) that Microsoft's update feed for the production ring names for the full rollout. OneDriveInfoProvider (in this folder) reads the feed at https://g.live.com/1rewlive5skydrive/OneDriveProductionV2 (one redirect to oneclient.sfx.ms is accepted, nothing else; no entity is expanded), takes the one update element with throttle 100 (never a staged one), its currentversion and its one amd64binary element, and requires that the installer's address is exactly https://oneclient.sfx.ms/Win/Installers/(the version)/amd64/OneDriveSetup.exe and that the hash is base64 of 32 bytes. After EndOfCheckPhase the shared processor ChecksumVerifier checks the file against the feed's SHA-256; then the shared processor AuthenticodeVerifier checks with osslsigncode that the certificate that signed it is Microsoft's (CN and O Microsoft Corporation, L Redmond, ST Washington, C US, and no OU), that its chain and the chain of its timestamp end in the pinned root microsoft-root-2010, that the signature has a verified timestamp, and that the CRLs of the signing and the timestamp certificate could be read and do not list them. Then the shared processor WindowsExeVersion reads the signed file's own version resource: its ProductName must be Microsoft OneDrive and its CompanyName Microsoft Corporation, and its version (the label that the child recipes pass on) must equal the feed's currentversion, or the run stops. The feed and the file come from the same vendor, and the feed's own XML signature is not verified: the hash ties the file to the feed, the signature ties it to Microsoft independently of either server. Neither proves that a release that Microsoft itself signed is harmless; the root issues for all of Microsoft's products, so the name fields and the version resource tell OneDrive apart; only the signing certificate's CRL is read (over HTTP), not the intermediate's. The signature step needs osslsigncode and HTTP access to the CRL addresses; without them every run stops. The file is kept under the name of the address. The recipe never stops on an unchanged download, so a failed import is tried again at the next run.</string>
+        <key>Identifier</key>
+        <string>com.github.serrc-techops.download.OneDrive-Win</string>
+        <key>Input</key>
+        <dict>
+            <key>NAME</key>
+            <string>OneDrive</string>
+        </dict>
+        <key>MinimumVersion</key>
+        <string>1.0.0</string>
+        <key>Process</key>
+        <array>
+            <dict>
+                <key>Processor</key>
+                <string>OneDriveInfoProvider</string>
+            </dict>
+            <dict>
+                <key>Processor</key>
+                <string>URLDownloader</string>
+            </dict>
+            <dict>
+                <key>Processor</key>
+                <string>EndOfCheckPhase</string>
+            </dict>
+            <dict>
+                <key>Processor</key>
+                <string>com.github.serrc-techops.SharedProcessors/ChecksumVerifier</string>
+                <key>Arguments</key>
+                <dict>
+                    <key>pathname</key>
+                    <string>%pathname%</string>
+                    <key>expected_sha256</key>
+                    <string>%expected_sha256%</string>
+                </dict>
+            </dict>
+            <dict>
+                <key>Processor</key>
+                <string>com.github.serrc-techops.SharedProcessors/AuthenticodeVerifier</string>
+                <key>Arguments</key>
+                <dict>
+                    <key>pathname</key>
+                    <string>%pathname%</string>
+                    <key>expected_signer</key>
+                    <dict>
+                        <key>CN</key>
+                        <string>Microsoft Corporation</string>
+                        <key>O</key>
+                        <string>Microsoft Corporation</string>
+                        <key>L</key>
+                        <string>Redmond</string>
+                        <key>ST</key>
+                        <string>Washington</string>
+                        <key>C</key>
+                        <string>US</string>
+                    </dict>
+                    <key>code_signing_roots</key>
+                    <array>
+                        <string>microsoft-root-2010</string>
+                    </array>
+                    <key>timestamp_roots</key>
+                    <array>
+                        <string>microsoft-root-2010</string>
+                    </array>
+                </dict>
+            </dict>
+            <dict>
+                <key>Processor</key>
+                <string>com.github.serrc-techops.SharedProcessors/WindowsExeVersion</string>
+                <key>Arguments</key>
+                <dict>
+                    <key>pathname</key>
+                    <string>%pathname%</string>
+                    <key>expected_product_name</key>
+                    <string>Microsoft OneDrive</string>
+                    <key>expected_company_name</key>
+                    <string>Microsoft Corporation</string>
+                    <key>expected_version</key>
+                    <string>%version%</string>
+                </dict>
+            </dict>
+        </array>
+    </dict>
+</plist>

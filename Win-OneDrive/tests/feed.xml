@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A shortened copy of the feed that https://g.live.com/1rewlive5skydrive/OneDriveProductionV2 redirected to on 2026-12-11 (33342 bytes): the lines of the three update elements that the tests need, as they were; the other patch and codec elements and the XML signature are left out, and an empty Signature element stands for the signature. -->
+<root>
+  <update throttle="100" rescan="1440" currentversion="26.213.1101.0009" maxapplicable="26.213.1101.0008" minapplicable="16.000.0000.0000" maxrandomdelay="360" absolutedelay="4320" useractivedelay="7" maxidlechecks="6">
+    <binary sha1hash="xhEunjTCL5G02Abuj2bveQbclts=" sha256hash="nRdICMVNgSHs9WkvuCWeL/bsuAt0NH3gAH4QusTrQtQ=" url="https://oneclient.sfx.ms/Win/Installers/26.213.1101.0009/OneDriveSetup.exe" />
+    <amd64binary sha1hash="ZE6GvlCWGEf9dDNOdx7ubTkVTjg=" sha256hash="TlIWj7R5XpaLm1iO+OBhDIav+k0PhZiH4bhoMz7ughI=" url="https://oneclient.sfx.ms/Win/Installers/26.213.1101.0009/amd64/OneDriveSetup.exe" />
+    <arm64binary sha1hash="gdigfFnh8V5JnxcDHeVC8igk8P4=" sha256hash="F1bViweKuIdYnYLXzwQ/tG2OBY336axvGkGCXZmyeFw=" url="https://oneclient.sfx.ms/Win/Installers/26.213.1101.0009/arm64/OneDriveSetup.exe" />
+    <amd64binarypatch sha256hash="tdseFjPG9vD9saaAh17cseOTLiEz87zMCDCxu3lFvuo=" url="https://oneclient.sfx.ms/Win/Patchuncompressed/26.204.1019.0009/26.213.1101.0009/amd64/OneDriveDeltaPatch.cab" baseversion="26.204.1019.0009" targethash="M0uRUeX0ouET0stCjYpZldKClsJE25BJssjYcHuW944=" sourcecompressed="false" basehash="dOHF/SYhzCOUeI65rI8X727/Tip+1ho5ZR4Ou14qtqE=" />
+    <amd64binarypatch sha256hash="mVCagOloe25WnrB542OnjElPAqakh0FDFjLCmL6DUu4=" url="https://oneclient.sfx.ms/Win/Patch/26.204.1019.0009/26.213.1101.0009/amd64/OneDriveDeltaPatch.cab" baseversion="26.204.1019.0009" targethash="M0uRUeX0ouET0stCjYpZldKClsJE25BJssjYcHuW944=" sourcecompressed="true" basehash="A+KH3XQ1wwIq/twJvcFjjN7HmDketPRWXyW3IHwPtZM=" />
+    <codecamd64 version="9.0.1.58426469" url="https://oneclient.sfx.ms/Win/Prod/Codecs/9.0.1.58426469/26.213.1101.0009/amd64/codecpayload.cab" sha256hash="QjG921iUnGvHRxghd8WOjO/JjT/GkkIhXJPpYMEFIQg=" />
+  </update>
+  <update throttle="50" rescan="1440" currentversion="26.218.1108.0006" maxapplicable="26.218.1108.0005" minapplicable="16.000.0000.0000" maxrandomdelay="360" absolutedelay="4320" useractivedelay="7" maxidlechecks="6">
+    <amd64binary sha1hash="uO4jW/eOK+jpRo/QkIJOAwOUcfQ=" sha256hash="7tpIJkpIcHQlkscSSbIaIzEKiAn7ZgFFmFAmxP7Rwag=" url="https://oneclient.sfx.ms/Win/Installers/26.218.1108.0006/amd64/OneDriveSetup.exe" />
+  </update>
+  <update throttle="1" rescan="1440" currentversion="26.228.1122.0003" maxapplicable="26.999.9999.9999" minapplicable="16.000.0000.0000" maxrandomdelay="360" absolutedelay="4320" useractivedelay="7" maxidlechecks="6" experimentoffset="36" experimentsize="3">
+    <amd64binary sha1hash="REcIy9p0cmfI9N6B2b13FeUb2So=" sha256hash="iA7Q8pTHNDymQYFANRZh7rk93DUYHSO6R+Q4AJ/6mOo=" url="https://oneclient.sfx.ms/Win/Installers/26.228.1122.0003/amd64/OneDriveSetup.exe" />
+  </update>
+<Signature xmlns="http://www.w3.org/2000/09/xmldsig#" />
+</root>

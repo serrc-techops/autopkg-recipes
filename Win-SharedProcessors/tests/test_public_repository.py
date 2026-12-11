@@ -93,7 +93,7 @@ class PublicRepositoryTests(unittest.TestCase):
             "MicrosoftStorePackageDownloader.py", "microsoft-root-2011.pem",
             os.path.join("tests", "test_store_downloader.py"),
             "AuthenticodeVerifier.py", "digicert-trusted-root-g4.pem", "globalsign-code-signing-root-r45.pem",
-            "globalsign-root-r6.pem", "microsoft-identity-verification-root-2020.pem",
+            "globalsign-root-r6.pem", "microsoft-identity-verification-root-2020.pem", "microsoft-root-2010.pem",
             os.path.join("tests", "test_authenticode.py"),
         ]  # this file is not listed: it is not scanned
         self.assertEqual(names, sorted(expected))
