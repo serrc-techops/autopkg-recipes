@@ -3,17 +3,17 @@
 <plist version="1.0">
     <dict>
         <key>Description</key>
-        <string>NOT WORKING (expected). This recipe is expected to stop at its first run and publish nothing; whether it stays in the repository is the owner's decision. The download answers 404: on 2026-10-04 the file at the address that this recipe builds, slack-standalone-&lt;version&gt;.0.msi in the folder of the version, existed for the 13 versions of Slack's release notes from 4.46.96 (2025-09-09) to 4.48.102 (2026-03-17) and answered 404 for the 13 versions from 4.49.81 (2026-04-02) to 4.52.171 (2026-09-28) (the 26 newest of the page; older ones were not tried), and Slack's own address for the MSI (the api.desktop.latestRelease call with variant msi) names the same missing file; no other address of an MSI could be established, so the pair publishes nothing until Slack serves the MSI again (the recipe then works unchanged). This download is NOT verified yet: Slack publishes no hash for the file, and the shared signature check (AuthenticodeVerifier) is not part of this recipe, so nothing proves that the file is what Slack published. The shared importer therefore refuses a real run of the cimian recipe unless the override sets cimian_allow_unverified to true (pcman_allow_unverified for the package tool's recipe). First reads the newest version from Slack's release notes page for Windows (the first match of the pattern on the page), then downloads the per-machine Slack installer for Windows (the 64-bit MSI) from the address that has this version in it; the download is refused when a redirect leads to anything but https (curl_opts --proto-redir =https), because with no hash to check the transfer has only TLS to protect it. The first run with AutoPkg 2.9.0, on 2026-10-04, passed the first step (the page and the pattern: the first match on the page is the newest version, 4.52.171 that day) and stopped at the second, with a 404. The recipe never stops on an unchanged download, so a failed import is tried again at the next run. Read again on 2026-12-11: the release notes page names 4.53.304 as the newest version; Slack's call for the latest MSI (api.desktop.latestRelease with variant msi and arch x64) still names slack-standalone-4.53.304.0.msi in the same folder, and that file answers 404 (as do the files of 4.52.171, 4.52.162 and 4.49.81, and the variants without .0 and with another name); the MSI of 4.48.102 (named as the recipe names it) still answers 200; Slack.msix and SlackSetup.exe in the folder of 4.53.304 answer 200; the link slack.com/ssb/download-win64-msi still answers 404. So the address was not changed by Slack for a newer MSI: Slack serves no MSI after 4.48.102, and this recipe has no repair that keeps its kind.</string>
+        <string>This download is verified by its Authenticode signature, not by a hash: Slack publishes no hash for the file. After EndOfCheckPhase the shared processor AuthenticodeVerifier checks with osslsigncode that the package is what was signed, that the certificate that signed it is Slack's (CN and O Slack Technologies, LLC, L San Francisco, ST California, C US, and no OU), that its chain ends in the pinned root digicert-trusted-root-g4 and the chain of its timestamp in the same pinned root, that the signature has a verified timestamp, and that the CRLs of the signing and the timestamp certificate could be read and do not list them; it then sets signature_verified and signature_sha256, which the importers accept only for the file they import. It does not prove that a release that Slack itself signed is harmless, and a new place or name in Slack's next certificate stops the run until a person updates the recipe. The step needs osslsigncode and HTTP access to the CRL addresses; without them every run stops. The signature step for a package was added on 2026-12-11 and the recipe has not run under AutoPkg yet; the shared processor was extended to accept an .msix on the same day. Downloads the current Slack for Windows (the 64-bit MSIX, Slack's own package for it) from Slack's own address for the latest release, which redirects to the file (read on 2026-12-11: api/desktop.latestRelease with arch x64, variant msix and redirect true answered 302 to the file of 4.53.304), under the file name Slack.msix. This replaces the MSI, which Slack stopped serving: its files answered 404 for every version after 4.48.102 (read on 2026-10-04 and again on 2026-12-11). The recipe never stops on an unchanged download, so a failed import is tried again at the next run.</string>
         <key>Identifier</key>
         <string>com.github.serrc-techops.download.Slack-Win</string>
         <key>Input</key>
         <dict>
+            <key>DOWNLOAD_FILENAME</key>
+            <string>Slack.msix</string>
+            <key>DOWNLOAD_URL</key>
+            <string>https://slack.com/api/desktop.latestRelease?arch=x64&amp;variant=msix&amp;redirect=true</string>
             <key>NAME</key>
             <string>Slack</string>
-            <key>RELEASE_NOTES_URL</key>
-            <string>https://slack.com/release-notes/windows</string>
-            <key>VERSION_PATTERN</key>
-            <string>Slack\s+(?P&lt;version&gt;[0-9]+\.[0-9]+\.[0-9]+)</string>
         </dict>
         <key>MinimumVersion</key>
         <string>1.0.0</string>
@@ -21,32 +21,48 @@
         <array>
             <dict>
                 <key>Processor</key>
-                <string>URLTextSearcher</string>
-                <key>Arguments</key>
-                <dict>
-                    <key>url</key>
-                    <string>%RELEASE_NOTES_URL%</string>
-                    <key>re_pattern</key>
-                    <string>%VERSION_PATTERN%</string>
-                </dict>
-            </dict>
-            <dict>
-                <key>Processor</key>
                 <string>URLDownloader</string>
                 <key>Arguments</key>
                 <dict>
                     <key>url</key>
-                    <string>https://downloads.slack-edge.com/desktop-releases/windows/x64/%version%/slack-standalone-%version%.0.msi</string>
-                    <key>curl_opts</key>
-                    <array>
-                        <string>--proto-redir</string>
-                        <string>=https</string>
-                    </array>
+                    <string>%DOWNLOAD_URL%</string>
+                    <key>filename</key>
+                    <string>%DOWNLOAD_FILENAME%</string>
                 </dict>
             </dict>
             <dict>
                 <key>Processor</key>
                 <string>EndOfCheckPhase</string>
+            </dict>
+            <dict>
+                <key>Processor</key>
+                <string>com.github.serrc-techops.SharedProcessors/AuthenticodeVerifier</string>
+                <key>Arguments</key>
+                <dict>
+                    <key>pathname</key>
+                    <string>%pathname%</string>
+                    <key>expected_signer</key>
+                    <dict>
+                        <key>CN</key>
+                        <string>Slack Technologies, LLC</string>
+                        <key>O</key>
+                        <string>Slack Technologies, LLC</string>
+                        <key>L</key>
+                        <string>San Francisco</string>
+                        <key>ST</key>
+                        <string>California</string>
+                        <key>C</key>
+                        <string>US</string>
+                    </dict>
+                    <key>code_signing_roots</key>
+                    <array>
+                        <string>digicert-trusted-root-g4</string>
+                    </array>
+                    <key>timestamp_roots</key>
+                    <array>
+                        <string>digicert-trusted-root-g4</string>
+                    </array>
+                </dict>
             </dict>
         </array>
     </dict>

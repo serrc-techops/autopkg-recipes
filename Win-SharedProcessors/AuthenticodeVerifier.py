@@ -1,6 +1,6 @@
 #!/usr/local/autopkg/python
-"""Check the Authenticode signature of a downloaded .exe or .msi, and that the
-expected publisher made it.
+"""Check the Authenticode signature of a downloaded .exe, .msi, .msix or .appx, and
+that the expected publisher made it.
 
 The file counts as verified only when all of this holds, for the signature and for
 every signature nested in it:
@@ -8,7 +8,8 @@ every signature nested in it:
  1. osslsigncode confirms the signature over what Authenticode covers: for a PE file
     (.exe) every byte except the checksum field, the certificate table's directory
     entry and the certificate table; for an MSI the content of its streams and, through
-    the stream MsiDigitalSignatureEx (required here), their metadata;
+    the stream MsiDigitalSignatureEx (required here), their metadata; for an app
+    package (.msix, .appx) the hashes in its signature (see 8);
  2. for a PE file, the certificate table holds exactly one entry, of the PKCS#7 kind,
     which ends at the end of the file and holds the signature and nothing but zero
     padding to 8 bytes. The signature itself still has parts that it does not cover:
@@ -41,7 +42,26 @@ every signature nested in it:
     subject fields: every field of SIGNER_FIELDS that the recipe names is there once,
     with exactly that text, and every one that it does not name is absent. That
     certificate must be the only one in the signature with its serial number, and it
-    must be the one whose chain the tool reports as verified.
+    must be the one whose chain the tool reports as verified;
+ 8. for an app package (a single package, not a bundle), the processor reads the zip
+    itself and recomputes every hash that the signature holds, over the bytes of the
+    file: AXPC over every byte from the start of the file to the record of
+    AppxSignature.p7x, AXCD over the central directory without that file's entry and
+    the end records as they would be without it, and AXCT, AXBM and AXCI over
+    [Content_Types].xml, AppxBlockMap.xml and AppxMetadata/CodeIntegrity.cat. The
+    file must be laid out so that nothing lies outside those hashes but the signature
+    file: records one after the other from the first byte, each listed by the central
+    directory in the order of the file; AppxSignature.p7x once (letter case aside),
+    the last record and the last entry, holding "PKCX" and exactly the signature that
+    was read, with no extra field or comment; the central directory right after it;
+    the end records right after that and nothing after them (no comment). The
+    signature's content must be the SpcSipInfo of a single package, the package must
+    carry exactly one signature and no bundle manifest, no entry may be encrypted, and
+    the Publisher of the manifest's Identity must name exactly the signing
+    certificate's subject fields. Not covered and not checked: the version and time
+    fields of AppxSignature.p7x's two headers, whether its data is stored or
+    deflated and the deflate encoding when it is compressed, and, as for a PE file,
+    other bytes in the certificates that the signature carries (see the README).
 
 The file is copied to a private temporary folder first, hashed while it is copied,
 and every check runs on the copy. On success the processor sets signature_verified
@@ -64,8 +84,11 @@ import os
 import re
 import shutil
 import ssl
+import struct
 import subprocess
 import tempfile
+import zlib
+from xml.etree import ElementTree
 
 from autopkglib import Processor, ProcessorError
 
@@ -115,7 +138,20 @@ OTHER_TIMEOUT_SECONDS = 60
 # The environment of the tool: nothing of the run's own.
 TOOL_ENV_PATH = "/usr/bin:/bin"
 
-SIGNED_EXTENSIONS = (".exe", ".msi")
+PACKAGE_EXTENSIONS = (".msix", ".appx")
+SIGNED_EXTENSIONS = (".exe", ".msi") + PACKAGE_EXTENSIONS
+# Kinds of file that are refused by their name, with the reason.
+BUNDLE_REASON = ("a bundle is not checked: what a bundle's signature covers, and how Windows takes the packages "
+                 "inside it, were not established for this processor")
+ENCRYPTED_REASON = "an encrypted package is not checked: its content cannot be read here"
+REFUSED_EXTENSIONS = {
+    ".msixbundle": BUNDLE_REASON,
+    ".appxbundle": BUNDLE_REASON,
+    ".emsix": ENCRYPTED_REASON,
+    ".eappx": ENCRYPTED_REASON,
+    ".emsixbundle": ENCRYPTED_REASON,
+    ".eappxbundle": ENCRYPTED_REASON,
+}
 READ_BLOCK_BYTES = 1024 * 1024
 MAX_SIGNATURE_BYTES = 4 * 1024 * 1024
 MAX_NESTING = 8
@@ -186,6 +222,73 @@ WIN_CERT_ALIGNMENT = 8
 MAX_HEADER_BYTES = 64 * 1024
 # What an MSI's output must show (osslsigncode 2.16 only warns when the stream is missing).
 MSI_EXTENDED_LINES = ("Current MsiDigitalSignatureEx", "Calculated MsiDigitalSignatureEx")
+
+# ---- an app package (a zip) ----------------------------------------------------
+ZIP_LOCAL_MAGIC = b"PK\x03\x04"
+ZIP_CENTRAL_MAGIC = b"PK\x01\x02"
+ZIP_END_MAGIC = b"PK\x05\x06"
+ZIP64_END_MAGIC = b"PK\x06\x06"
+ZIP64_LOCATOR_MAGIC = b"PK\x06\x07"
+ZIP_DESCRIPTOR_MAGIC = b"PK\x07\x08"
+ZIP_LOCAL_HEADER_BYTES = 30
+ZIP_CENTRAL_HEADER_BYTES = 46
+ZIP_END_BYTES = 22
+ZIP64_LOCATOR_BYTES = 20
+ZIP64_END_BYTES = 56
+# The zip64 end record's own size field when it has no extensible data.
+ZIP64_END_SIZE_FIELD = 44
+ZIP64_EXTRA_ID = 0x0001
+MARK16 = 0xFFFF
+MARK32 = 0xFFFFFFFF
+# A data descriptor with its signature: 32-bit sizes, or 64-bit ones in a zip64 file (the rule that
+# osslsigncode 2.16 reads them by, appx.c:2055-2061).
+ZIP_DESCRIPTOR_BYTES = 16
+ZIP64_DESCRIPTOR_BYTES = 24
+ZIP_FLAG_DESCRIPTOR = 0x0008
+# Encrypted data (bit 0), strong encryption (bit 6), an encrypted central directory (bit 13).
+ZIP_ENCRYPTION_FLAGS = 0x0001 | 0x0040 | 0x2000
+ZIP_STORED = 0
+ZIP_DEFLATED = 8
+MAX_CENTRAL_DIRECTORY_BYTES = 32 * 1024 * 1024
+# The largest part that is inflated here ([Content_Types].xml, AppxBlockMap.xml, the code integrity
+# catalog, the manifest).
+MAX_PART_BYTES = 64 * 1024 * 1024
+SIGNATURE_PART = "AppxSignature.p7x"
+MANIFEST_PART = "AppxManifest.xml"
+BLOCK_MAP_PART = "AppxBlockMap.xml"
+CONTENT_TYPES_PART = "[Content_Types].xml"
+CODE_INTEGRITY_PART = "AppxMetadata/CodeIntegrity.cat"
+BUNDLE_MANIFEST_PART = "AppxMetadata/AppxBundleManifest.xml"
+# AppxSignature.p7x is "PKCX" followed by the signature in DER.
+P7X_MAGIC = b"PKCX"
+# The signed digest of a package: "APPX", then each hash after its four-letter tag, in this order
+# (AXCI only when the package has a code integrity catalog).
+APPX_HASHES_MAGIC = b"APPX"
+APPX_HASH_TAGS = (b"AXPC", b"AXCD", b"AXCT", b"AXBM")
+APPX_CODE_INTEGRITY_TAG = b"AXCI"
+PACKAGE_DIGESTS = ("sha256", "sha384", "sha512")
+OID_SPC_SIPINFO = (1, 3, 6, 1, 4, 1, 311, 2, 1, 30)
+# The SpcSipInfo of a single package, byte for byte: 0x01010000, the package's GUID
+# (0AC5DF4B-CE07-4DE2-B76E-23C839A09FD1), five zeros. A bundle's has another GUID.
+APPX_SIP_INFO = bytes.fromhex("302702040101000004104bdfc50a07cee24db76e23c839a09fd1020100020100020100020100020100")
+TAG_OCTET_STRING = 0x04
+# The fields that the Publisher of a manifest may name (as Windows writes a certificate's name),
+# and their object identifiers. Another one can be written as OID.<numbers>.
+PUBLISHER_FIELDS = {
+    "CN": (2, 5, 4, 3),
+    "O": (2, 5, 4, 10),
+    "OU": (2, 5, 4, 11),
+    "L": (2, 5, 4, 7),
+    "S": (2, 5, 4, 8),
+    "C": (2, 5, 4, 6),
+    "STREET": (2, 5, 4, 9),
+    "SERIALNUMBER": (2, 5, 4, 5),
+    "E": (1, 2, 840, 113549, 1, 9, 1),
+    "DC": (0, 9, 2342, 19200300, 100, 1, 25),
+}
+PUBLISHER_OID_KEY = re.compile(r"^OID\.(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*))+$")
+PUBLISHER_UNQUOTED = re.compile(r'[^,+="<>#;]+')
+PUBLISHER_SEPARATOR = ", "
 
 # DER tags.
 TAG_INTEGER = 0x02
@@ -672,9 +775,480 @@ def check_container(path, extension):
     """The file's first bytes must be the kind that its extension names."""
     with open(path, "rb") as handle:
         head = handle.read(len(CFB_MAGIC))
-    wanted = CFB_MAGIC if extension == ".msi" else PE_MAGIC
+    if extension in PACKAGE_EXTENSIONS:
+        wanted = ZIP_LOCAL_MAGIC
+    else:
+        wanted = CFB_MAGIC if extension == ".msi" else PE_MAGIC
     if not head.startswith(wanted):
         raise DerError("the file does not begin as an %s file does" % extension)
+
+
+# ---- an app package --------------------------------------------------------------
+
+
+def zip_extra_fields(extra, what):
+    """The fields of a zip extra field as (id, data). They must fill it exactly."""
+    fields = []
+    pos = 0
+    while pos < len(extra):
+        if pos + 4 > len(extra):
+            raise DerError("the extra field of %s is cut off" % what)
+        kind, size = struct.unpack_from("<HH", extra, pos)
+        if pos + 4 + size > len(extra):
+            raise DerError("the extra field of %s is cut off" % what)
+        fields.append((kind, extra[pos + 4:pos + 4 + size]))
+        pos += 4 + size
+    return fields
+
+
+class ZipEntry:
+    """One entry of a central directory (`directory` holds the whole directory)."""
+
+    def __init__(self, directory, pos):
+        if directory[pos:pos + 4] != ZIP_CENTRAL_MAGIC:
+            raise DerError("the central directory holds something that is not an entry at its byte %d" % pos)
+        if pos + ZIP_CENTRAL_HEADER_BYTES > len(directory):
+            raise DerError("an entry of the central directory is cut off")
+        (self.made_by, self.needed, self.flags, self.method, self.time, self.date, self.crc, self.compressed,
+         self.uncompressed, name_length, extra_length, comment_length, disk, self.internal, self.external,
+         self.offset) = struct.unpack_from("<HHHHHHIIIHHHHHII", directory, pos + 4)
+        self.start = pos
+        self.end = pos + ZIP_CENTRAL_HEADER_BYTES + name_length + extra_length + comment_length
+        if self.end > len(directory):
+            raise DerError("an entry of the central directory is cut off")
+        name_at = pos + ZIP_CENTRAL_HEADER_BYTES
+        self.raw_name = bytes(directory[name_at:name_at + name_length])
+        try:
+            self.name = self.raw_name.decode("utf-8")
+        except UnicodeDecodeError:
+            raise DerError("an entry of the central directory has a name that is not UTF-8")
+        if not self.name:
+            raise DerError("an entry of the central directory has no name")
+        self.extra_length = extra_length
+        self.comment_length = comment_length
+        extra = bytes(directory[name_at + name_length:name_at + name_length + extra_length])
+        what = "the entry %r" % self.name[:80]
+        zip64 = [data for kind, data in zip_extra_fields(extra, what) if kind == ZIP64_EXTRA_ID]
+        if len(zip64) > 1:
+            raise DerError("%s has two zip64 extra fields" % what)
+        # The zip64 field holds, in this order, each of these that its 32-bit (or 16-bit) field marks.
+        wanted = [(field, size) for field, value, mark, size in (
+            ("uncompressed", self.uncompressed, MARK32, 8), ("compressed", self.compressed, MARK32, 8),
+            ("offset", self.offset, MARK32, 8), ("disk", disk, MARK16, 4)) if value == mark]
+        if wanted:
+            if not zip64:
+                raise DerError("%s marks a field for zip64 but has no zip64 extra field" % what)
+            if len(zip64[0]) != sum(size for _, size in wanted):
+                raise DerError("%s has a zip64 extra field of %d bytes, not the %d that its marked fields need"
+                               % (what, len(zip64[0]), sum(size for _, size in wanted)))
+            at = 0
+            for field, size in wanted:
+                value = int.from_bytes(zip64[0][at:at + size], "little")
+                at += size
+                if field == "disk":
+                    disk = value
+                else:
+                    setattr(self, field, value)
+        elif zip64:
+            raise DerError("%s has a zip64 extra field that none of its fields calls for" % what)
+        if disk != 0:
+            raise DerError("%s lies on another disk" % what)
+        # Filled in when the record is read.
+        self.data_start = None
+        self.local = None
+
+
+def inflate_exactly(raw, method, size, what):
+    """The content of a part: stored bytes as they are, or a deflate stream that ends exactly at the end of
+    `raw` and gives exactly `size` bytes."""
+    if method == ZIP_STORED:
+        if len(raw) != size:
+            raise DerError("%s is stored with %d bytes, not the %d that its entry gives" % (what, len(raw), size))
+        return raw
+    inflater = zlib.decompressobj(-zlib.MAX_WBITS)
+    try:
+        content = inflater.decompress(raw, size + 1)
+    except zlib.error as err:
+        raise DerError("%s cannot be inflated: %s" % (what, err))
+    if len(content) != size or not inflater.eof or inflater.unused_data or inflater.unconsumed_tail:
+        raise DerError("%s does not inflate to exactly the %d bytes that its entry gives, with nothing after the "
+                       "deflate stream" % (what, size))
+    return content
+
+
+class Package:
+    """The layout of an app package, read and checked by `read_package`."""
+
+
+def read_package(path):
+    """Read the zip of an app package and check that its bytes are laid out as the hashes of its signature
+    expect: records one after the other from the first byte, each listed by the central directory in the
+    order of the file, AppxSignature.p7x the last record and the last entry, the central directory right
+    after it, the end records right after that and nothing after them. Returns a Package."""
+    package = Package()
+    size = os.path.getsize(path)
+    package.size = size
+    with open(path, "rb") as handle:
+        if size < ZIP_END_BYTES + ZIP_LOCAL_HEADER_BYTES:
+            raise DerError("the file is too short for a zip file")
+        handle.seek(size - ZIP_END_BYTES)
+        end = handle.read(ZIP_END_BYTES)
+        if end[:4] != ZIP_END_MAGIC:
+            raise DerError("the file does not end with a zip end record without a comment: bytes after the end "
+                           "record, or a comment, are not covered by the signature")
+        disk, directory_disk, disk_entries, entries, directory_size, directory_offset, comment = struct.unpack_from(
+            "<HHHHIIH", end, 4)
+        if comment:
+            raise DerError("the zip end record gives a comment that the file does not hold")
+        if disk or directory_disk:
+            raise DerError("the zip end record names another disk")
+        package.end = end
+        # A zip64 file as osslsigncode 2.16 tells one (appx.c:2282): the directory's size or offset is marked.
+        package.zip64 = directory_size == MARK32 or directory_offset == MARK32
+        if package.zip64:
+            locator_at = size - ZIP_END_BYTES - ZIP64_LOCATOR_BYTES
+            if locator_at < ZIP64_END_BYTES:
+                raise DerError("the file is too short for a zip64 file")
+            handle.seek(locator_at)
+            locator = handle.read(ZIP64_LOCATOR_BYTES)
+            if locator[:4] != ZIP64_LOCATOR_MAGIC:
+                raise DerError("the zip64 locator is not right before the end record")
+            locator_disk, record_at, disks = struct.unpack_from("<IQI", locator, 4)
+            if locator_disk != 0 or disks != 1:
+                raise DerError("the zip64 locator names another disk")
+            if record_at != locator_at - ZIP64_END_BYTES:
+                raise DerError("the zip64 end record is not right before its locator (it is said to be at %d)"
+                               % record_at)
+            handle.seek(record_at)
+            record = handle.read(ZIP64_END_BYTES)
+            if record[:4] != ZIP64_END_MAGIC:
+                raise DerError("the zip64 end record is not where its locator says")
+            (record_size, _, _, record_disk, record_directory_disk, record_disk_entries, count, directory_size64,
+             directory_offset64) = struct.unpack_from("<QHHIIQQQQ", record, 4)
+            if record_size != ZIP64_END_SIZE_FIELD:
+                raise DerError("the zip64 end record has extensible data (its size is %d, not %d)"
+                               % (record_size, ZIP64_END_SIZE_FIELD))
+            if record_disk or record_directory_disk:
+                raise DerError("the zip64 end record names another disk")
+            if record_disk_entries != count:
+                raise DerError("the zip64 end record gives two different numbers of entries")
+            for value, mark, wanted in ((disk_entries, MARK16, count), (entries, MARK16, count),
+                                        (directory_size, MARK32, directory_size64),
+                                        (directory_offset, MARK32, directory_offset64)):
+                if value != mark and value != wanted:
+                    raise DerError("the zip end record and the zip64 end record do not agree")
+            package.zip64_end = record
+            package.locator = locator
+            directory_size, directory_offset = directory_size64, directory_offset64
+            directory_end = record_at
+        else:
+            if disk_entries == MARK16 or entries == MARK16 or disk_entries != entries:
+                raise DerError("the zip end record's numbers of entries are marked for zip64 or differ")
+            count = entries
+            directory_end = size - ZIP_END_BYTES
+        if directory_offset + directory_size != directory_end:
+            raise DerError("the central directory (at %d, %d bytes) does not end where the end records begin (%d): "
+                           "bytes between them are not covered by the signature"
+                           % (directory_offset, directory_size, directory_end))
+        if directory_size > MAX_CENTRAL_DIRECTORY_BYTES:
+            raise DerError("the central directory is larger than %d bytes" % MAX_CENTRAL_DIRECTORY_BYTES)
+        handle.seek(directory_offset)
+        directory = handle.read(directory_size)
+        if len(directory) != directory_size:
+            raise DerError("the central directory is cut off")
+        package.directory = directory
+        package.directory_offset = directory_offset
+
+        package.entries = []
+        pos = 0
+        while pos < directory_size:
+            entry = ZipEntry(directory, pos)
+            package.entries.append(entry)
+            pos = entry.end
+        if len(package.entries) != count:
+            raise DerError("the central directory holds %d entries, the end record says %d"
+                           % (len(package.entries), count))
+
+        folded = {}
+        for entry in package.entries:
+            what = "the entry %r" % entry.name[:80]
+            if entry.flags & ZIP_ENCRYPTION_FLAGS:
+                raise DerError("%s is encrypted: an encrypted package is not checked" % what)
+            if entry.method not in (ZIP_STORED, ZIP_DEFLATED):
+                raise DerError("%s is compressed with method %d; only stored and deflated parts are read"
+                               % (what, entry.method))
+            key = entry.name.casefold()
+            if key in folded:
+                raise DerError("two entries are named %r and %r (the same name, letter case aside)"
+                               % (folded[key][:80], entry.name[:80]))
+            folded[key] = entry.name
+        if BUNDLE_MANIFEST_PART.casefold() in folded:
+            raise DerError("it holds %s: it is a bundle, and %s" % (BUNDLE_MANIFEST_PART, BUNDLE_REASON))
+        for part in (MANIFEST_PART, BLOCK_MAP_PART, CONTENT_TYPES_PART, SIGNATURE_PART):
+            if folded.get(part.casefold()) != part:
+                raise DerError("it has no part named exactly %s" % part)
+        signature = package.entries[-1]
+        if signature.name != SIGNATURE_PART:
+            raise DerError("%s is not the last entry of the central directory" % SIGNATURE_PART)
+        package.signature = signature
+        package.by_name = {entry.name: entry for entry in package.entries}
+
+        # The records: one after the other from the first byte, in the order of the central directory.
+        position = 0
+        for entry in package.entries:
+            what = "the record of %r" % entry.name[:80]
+            if entry.offset != position:
+                raise DerError("%s is at %d, but the record before it ends at %d: the records are not one after "
+                               "the other in the order of the central directory, and bytes outside them are not "
+                               "covered by the signature" % (what, entry.offset, position))
+            handle.seek(entry.offset)
+            head = handle.read(ZIP_LOCAL_HEADER_BYTES)
+            if len(head) != ZIP_LOCAL_HEADER_BYTES or head[:4] != ZIP_LOCAL_MAGIC:
+                raise DerError("%s does not begin as a zip record does" % what)
+            needed, flags, method, time, date, crc, compressed, uncompressed, name_length, extra_length = \
+                struct.unpack_from("<HHHHHIIIHH", head, 4)
+            if handle.read(name_length) != entry.raw_name:
+                raise DerError("%s has another name than its entry" % what)
+            if flags != entry.flags or method != entry.method:
+                raise DerError("%s has other flags or another method than its entry" % what)
+            entry.local = (needed, time, date, crc, compressed, uncompressed, extra_length)
+            entry.data_start = entry.offset + ZIP_LOCAL_HEADER_BYTES + name_length + extra_length
+            position = entry.data_start + entry.compressed
+            if flags & ZIP_FLAG_DESCRIPTOR:
+                handle.seek(position)
+                if handle.read(4) != ZIP_DESCRIPTOR_MAGIC:
+                    raise DerError("%s has no data descriptor where its flags say" % what)
+                position += ZIP64_DESCRIPTOR_BYTES if package.zip64 else ZIP_DESCRIPTOR_BYTES
+        if position != directory_offset:
+            raise DerError("the last record ends at %d, but the central directory begins at %d: bytes between them "
+                           "are not covered by the signature" % (position, directory_offset))
+
+        # AppxSignature.p7x: the only part outside the hashes, so every field of it that can be is checked.
+        needed, time, date, crc, compressed, uncompressed, extra_length = signature.local
+        if signature.flags != 0:
+            raise DerError("the record of %s has flags (0x%04X)" % (SIGNATURE_PART, signature.flags))
+        if extra_length or signature.extra_length or signature.comment_length:
+            raise DerError("%s has an extra field or a comment, which the signature does not cover" % SIGNATURE_PART)
+        if signature.internal or signature.external:
+            raise DerError("the entry of %s has file attributes, which the signature does not cover" % SIGNATURE_PART)
+        if (crc, compressed, uncompressed) != (signature.crc, signature.compressed, signature.uncompressed):
+            raise DerError("the record of %s and its entry give another checksum or size" % SIGNATURE_PART)
+        if signature.uncompressed > len(P7X_MAGIC) + MAX_SIGNATURE_BYTES or \
+                signature.compressed > len(P7X_MAGIC) + MAX_SIGNATURE_BYTES:
+            raise DerError("%s is larger than %d bytes" % (SIGNATURE_PART, MAX_SIGNATURE_BYTES))
+        handle.seek(signature.data_start)
+        raw = handle.read(signature.compressed)
+        if len(raw) != signature.compressed:
+            raise DerError("%s is cut off" % SIGNATURE_PART)
+        body = inflate_exactly(raw, signature.method, signature.uncompressed, SIGNATURE_PART)
+        if zlib.crc32(body) != signature.crc:
+            raise DerError("%s does not have the checksum that its entry gives" % SIGNATURE_PART)
+        package.p7x = body
+    package.path = path
+    return package
+
+
+def read_part(package, name):
+    """The content of a part of the package, inflated."""
+    entry = package.by_name[name]
+    if entry.uncompressed > MAX_PART_BYTES or entry.compressed > MAX_PART_BYTES:
+        raise DerError("%s is larger than %d bytes" % (name, MAX_PART_BYTES))
+    with open(package.path, "rb") as handle:
+        handle.seek(entry.data_start)
+        raw = handle.read(entry.compressed)
+    if len(raw) != entry.compressed:
+        raise DerError("%s is cut off" % name)
+    content = inflate_exactly(raw, entry.method, entry.uncompressed, name)
+    if zlib.crc32(content) != entry.crc:
+        raise DerError("%s does not have the checksum that its entry gives" % name)
+    return content
+
+
+def package_signed_content(data):
+    """(the algorithm of the digest, the digest) of the signature's SpcIndirectDataContent, after checking
+    that its data is the SpcSipInfo of a single package."""
+    fields = signed_data_parts(data, elements(data, 0, len(data))[0], "the signature")
+    parts = elements(data, expect(fields[2], TAG_SEQUENCE, "the signed content")[2], fields[2][3])
+    inner = elements(data, expect(parts[1], TAG_CONTEXT_0, "the SpcIndirectDataContent")[2], parts[1][3])
+    content = elements(data, expect(inner[0], TAG_SEQUENCE, "the SpcIndirectDataContent")[2], inner[0][3])
+    kind = elements(data, expect(content[0], TAG_SEQUENCE, "the SpcIndirectDataContent's data")[2], content[0][3])
+    if len(kind) != 2 or oid_of(data, kind[0]) != OID_SPC_SIPINFO:
+        raise DerError("the signed content is not a package's: its data is not an SpcSipInfo")
+    if bytes(data[kind[1][1]:kind[1][3]]) != APPX_SIP_INFO:
+        raise DerError("the signed content's SpcSipInfo is not the one of a single package (a bundle's has another "
+                       "GUID)")
+    digest = elements(data, expect(content[1], TAG_SEQUENCE, "the file digest")[2], content[1][3])
+    algorithm = algorithm_of(data, digest[0], "the file digest's algorithm")
+    value = expect(digest[1], TAG_OCTET_STRING, "the file digest")
+    return algorithm, bytes(data[value[2]:value[3]])
+
+
+def package_hash_values(blob, digest_size, code_integrity):
+    """The hashes of the signed digest by tag. They must be exactly these, in this order."""
+    tags = APPX_HASH_TAGS + ((APPX_CODE_INTEGRITY_TAG,) if code_integrity else ())
+    if blob[:4] != APPX_HASHES_MAGIC or len(blob) != 4 + len(tags) * (4 + digest_size):
+        raise DerError("the signed digest is not %s followed by the hashes %s"
+                       % (APPX_HASHES_MAGIC.decode(), ", ".join(tag.decode() for tag in tags)))
+    values = {}
+    pos = 4
+    for tag in tags:
+        if blob[pos:pos + 4] != tag:
+            raise DerError("the signed digest does not hold the hashes %s in this order"
+                           % ", ".join(tag.decode() for tag in tags))
+        values[tag] = blob[pos + 4:pos + 4 + digest_size]
+        pos += 4 + digest_size
+    return values
+
+
+def package_hashes(package, algorithm):
+    """The hashes of the package as they are signed, computed over its bytes (see the docstring, 8)."""
+    signature = package.signature
+    hashes = {}
+    digest = hashlib.new(algorithm)
+    with open(package.path, "rb") as handle:
+        left = signature.offset
+        while left:
+            block = handle.read(min(left, READ_BLOCK_BYTES))
+            if not block:
+                raise DerError("the file is cut off")
+            digest.update(block)
+            left -= len(block)
+    hashes[b"AXPC"] = digest.digest()
+
+    # The central directory and the end records as they would be without AppxSignature.p7x.
+    directory = package.directory[:signature.start]
+    count = len(package.entries) - 1
+    tail = b""
+    if package.zip64:
+        record = bytearray(package.zip64_end)
+        struct.pack_into("<QQQQ", record, 24, count, count, len(directory), signature.offset)
+        locator = bytearray(package.locator)
+        struct.pack_into("<Q", locator, 8, signature.offset + len(directory))
+        tail = bytes(record) + bytes(locator)
+    end = bytearray(package.end)
+    for at, form, mark, value in ((8, "<H", MARK16, count), (10, "<H", MARK16, count),
+                                  (12, "<I", MARK32, len(directory)), (16, "<I", MARK32, signature.offset)):
+        if struct.unpack_from(form, end, at)[0] != mark:
+            struct.pack_into(form, end, at, value)
+    hashes[b"AXCD"] = hashlib.new(algorithm, directory + tail + bytes(end)).digest()
+
+    for tag, part in ((b"AXCT", CONTENT_TYPES_PART), (b"AXBM", BLOCK_MAP_PART),
+                      (APPX_CODE_INTEGRITY_TAG, CODE_INTEGRITY_PART)):
+        if part in package.by_name:
+            hashes[tag] = hashlib.new(algorithm, read_part(package, part)).digest()
+    return hashes
+
+
+def check_package(path, der):
+    """Raise DerError unless the app package at `path` is laid out as `read_package` requires, holds `der` as
+    its signature, and has exactly the hashes that the signature holds. Returns the Publisher of the
+    manifest's Identity."""
+    package = read_package(path)
+    if package.p7x != P7X_MAGIC + der:
+        raise DerError("%s does not hold exactly %r followed by the signature that was read" % (
+            SIGNATURE_PART, P7X_MAGIC.decode()))
+    algorithm, blob = package_signed_content(memoryview(der))
+    name = DIGEST_NAMES.get(algorithm)
+    if name not in PACKAGE_DIGESTS:
+        raise DerError("the package's hashes use %s; a package's are %s" % (
+            name or dotted(algorithm), ", ".join(PACKAGE_DIGESTS)))
+    signed = package_hash_values(blob, hashlib.new(name).digest_size, CODE_INTEGRITY_PART in package.by_name)
+    computed = package_hashes(package, name)
+    for tag, value in signed.items():
+        if computed.get(tag) != value:
+            raise DerError("the hash %s of the package is not the one that the signature holds" % tag.decode())
+    return manifest_publisher(read_part(package, MANIFEST_PART))
+
+
+def manifest_publisher(xml):
+    """The Publisher of the manifest's Identity."""
+    if xml.startswith(b"\xef\xbb\xbf"):
+        text = xml[3:]
+    else:
+        text = xml
+    try:
+        text.decode("utf-8")
+    except UnicodeDecodeError:
+        raise DerError("the manifest is not UTF-8")
+    if b"<!DOCTYPE" in text or b"<!ENTITY" in text:
+        raise DerError("the manifest declares a document type or entities, which are not read here")
+    try:
+        root = ElementTree.fromstring(text)
+    except ElementTree.ParseError as err:
+        raise DerError("the manifest is not well-formed XML: %s" % err)
+
+    def local(tag):
+        return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+    if local(root.tag) != "Package":
+        raise DerError("the manifest's root is not a Package")
+    identities = [child for child in root if local(child.tag) == "Identity"]
+    if len(identities) != 1:
+        raise DerError("the manifest has %d Identity elements, not exactly one" % len(identities))
+    publisher = identities[0].get("Publisher")
+    if publisher is None:
+        raise DerError("the manifest's Identity has no Publisher")
+    return publisher
+
+
+def parse_publisher(text):
+    """The fields of a manifest's Publisher as a list of (object identifier, value). Only this form is read:
+    KEY=value, separated by a comma and a space; a value in double quotes (a doubled quote is one quote) or
+    without any of , + = " < > # ; and without white space around it."""
+    fields = []
+    pos = 0
+    while True:
+        equals = text.find("=", pos)
+        if equals < 0:
+            raise DerError("the manifest's Publisher %r is not a list of KEY=value fields" % text[:200])
+        key = text[pos:equals]
+        if key in PUBLISHER_FIELDS:
+            kind = PUBLISHER_FIELDS[key]
+        elif PUBLISHER_OID_KEY.match(key):
+            kind = tuple(int(number) for number in key[4:].split("."))
+        else:
+            raise DerError("the manifest's Publisher names a field %r that is not read (%s or OID.<numbers>)"
+                           % (key[:40], ", ".join(PUBLISHER_FIELDS)))
+        pos = equals + 1
+        if text.startswith('"', pos):
+            pieces = []
+            pos += 1
+            while True:
+                quote = text.find('"', pos)
+                if quote < 0:
+                    raise DerError("the manifest's Publisher has a quoted value without its end")
+                pieces.append(text[pos:quote])
+                if text.startswith('""', quote):
+                    pieces.append('"')
+                    pos = quote + 2
+                    continue
+                pos = quote + 1
+                break
+            value = "".join(pieces)
+        else:
+            match = PUBLISHER_UNQUOTED.match(text, pos)
+            if not match or match.group(0) != match.group(0).strip():
+                raise DerError("the manifest's Publisher has a value that is empty, has white space around it, or "
+                               "holds a character that must be quoted")
+            value = match.group(0)
+            pos = match.end()
+        if not value:
+            raise DerError("the manifest's Publisher has an empty value")
+        fields.append((kind, value))
+        if pos == len(text):
+            return fields
+        if not text.startswith(PUBLISHER_SEPARATOR, pos):
+            raise DerError("the manifest's Publisher %r does not separate its fields by a comma and a space"
+                           % text[:200])
+        pos += len(PUBLISHER_SEPARATOR)
+
+
+def check_publisher(certificate, publisher):
+    """Raise DerError unless the manifest's Publisher names exactly the fields of the certificate's subject,
+    each with exactly its value (in any order)."""
+    subject = sorted((kind, decode_name_value(tag, raw, dotted(kind))) for kind, tag, raw in certificate.subject)
+    if sorted(parse_publisher(publisher)) != subject:
+        raise DerError("the manifest's Publisher %r does not name exactly the signing certificate's subject fields"
+                       % publisher[:200])
 
 
 def signer_text(expected):
@@ -894,7 +1468,7 @@ class AuthenticodeVerifier(Processor):
     input_variables = {
         "pathname": {
             "required": True,
-            "description": "The downloaded .exe or .msi.",
+            "description": "The downloaded .exe, .msi, .msix or .appx (a single app package, not a bundle).",
         },
         "expected_signer": {
             "required": True,
@@ -935,8 +1509,11 @@ class AuthenticodeVerifier(Processor):
             raise ProcessorError("pathname is not a file: %r" % (path,))
         name = os.path.basename(path)
         extension = os.path.splitext(name)[1].lower()
+        if extension in REFUSED_EXTENSIONS:
+            raise ProcessorError("%s: %s." % (name, REFUSED_EXTENSIONS[extension]))
         if extension not in SIGNED_EXTENSIONS:
-            raise ProcessorError("%s: only %s files are checked." % (name, " and ".join(SIGNED_EXTENSIONS)))
+            raise ProcessorError("%s: only %s and %s files are checked."
+                                 % (name, ", ".join(SIGNED_EXTENSIONS[:-1]), SIGNED_EXTENSIONS[-1]))
         try:
             expected = expected_signer_input(self.env.get("expected_signer"))
             code_names = root_names(self.env.get("code_signing_roots"), "code_signing_roots")
@@ -999,6 +1576,15 @@ class AuthenticodeVerifier(Processor):
                 except DerError as err:
                     raise ProcessorError("%s is not signed by the expected publisher (%s): signature %d: %s."
                                          % (name, signer_text(expected), number, err))
+            if extension in PACKAGE_EXTENSIONS:
+                if len(signatures) != 1:
+                    raise ProcessorError("%s: the package carries %d signatures (nested ones); only a package with "
+                                         "exactly one is checked." % (name, len(signatures)))
+                try:
+                    publisher = check_package(copy, bytes(data))
+                    check_publisher(signatures[0].signer, publisher)
+                except DerError as err:
+                    raise ProcessorError("%s: %s." % (name, err))
 
             code, out, err = run_tool(tool, ["verify", "-in", copy, "-CAfile", code_file, "-TSA-CAfile", stamp_file],
                                       VERIFY_TIMEOUT_SECONDS)

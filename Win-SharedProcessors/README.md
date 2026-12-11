@@ -15,7 +15,7 @@ processor like this: `com.github.serrc-techops.SharedProcessors/<Processor>`.
 | --- | --- |
 | `CimianImporter.py` | Publishes a downloaded `.msi`, `.exe` or app package (`.msix`, `.appx`, `.msixbundle`, `.appxbundle`) as a new version into a Cimian repository. The last step of a recipe. It is to a Cimian repository what AutoPkg's `MunkiImporter` is to a Munki repository |
 | `ChecksumVerifier.py` | Stops the recipe when a file does not have the SHA-256 that its publisher gives |
-| `AuthenticodeVerifier.py` | Stops the recipe unless a downloaded `.exe` or `.msi` carries a valid, timestamped Authenticode signature of the expected publisher, under a root that the recipe names. The `.pem` files `digicert-trusted-root-g4.pem`, `globalsign-code-signing-root-r45.pem`, `globalsign-root-r6.pem` and `microsoft-identity-verification-root-2020.pem` beside it are those public roots. It needs `osslsigncode` |
+| `AuthenticodeVerifier.py` | Stops the recipe unless a downloaded `.exe`, `.msi`, `.msix` or `.appx` carries a valid, timestamped Authenticode signature of the expected publisher, under a root that the recipe names. The `.pem` files `digicert-trusted-root-g4.pem`, `globalsign-code-signing-root-r45.pem`, `globalsign-root-r6.pem` and `microsoft-identity-verification-root-2020.pem` beside it are those public roots. It needs `osslsigncode` |
 | `GitHubAssetDigest.py` | Reads the SHA-256 that GitHub records for a release asset |
 | `GitHubNewestReleaseGuard.py` | Stops the recipe when the release that `GitHubReleasesInfoProvider` selected is not the newest one, so that a vendor's new spelling of a file name cannot send the recipe back to an old release unseen |
 | `WindowsExeVersion.py` | Reads the version of a downloaded `.exe` from the file itself, for the version label that `CimianImporter` needs |
@@ -492,13 +492,17 @@ different hash is a `ProcessorError`. The message shows both hashes shortened.
 
 Some vendors publish no hash for their Windows installer, but sign it. This processor checks that
 signature with `osslsigncode` and stops the recipe unless all of this holds, for the signature and for
-every signature nested in it:
+every signature nested in it. It checks a PE file (`.exe`), an MSI (`.msi`) and a single app package (`.msix`,
+`.appx`); a bundle (`.msixbundle`, `.appxbundle`) and an encrypted package (`.emsix`, `.eappx` and their
+bundles) are refused with the reason (see "An app package"):
 
 1. **What the signature covers.** `osslsigncode` confirms the signature over what Authenticode covers.
    For a PE file (`.exe`) that is every byte of the file except the checksum field of the header, the
    certificate table's entry in the header, and the certificate table itself. For an MSI it is the content of
    every stream except the two signature streams, and, through the stream `MsiDigitalSignatureEx`, the
    streams' metadata. An MSI without `MsiDigitalSignatureEx` is refused (`osslsigncode` 2.16 only warns).
+   For an app package it is the hashes that the signature holds; the processor computes them itself (see "An app
+   package").
 2. **Nothing outside it, for a PE file.** The certificate table, which the signature does not cover, must hold
    exactly one entry, of the PKCS#7 kind (revision 2), which starts on 8 bytes, ends at the end of the file, and
    holds the signature that was read and nothing but zero bytes of padding to the next 8 bytes. A second entry,
@@ -594,6 +598,73 @@ processor stands: it requires exactly one `MsiDigitalSignatureEx` line in the wh
 prints one for each signature was not tried (no such MSI was at hand). That fails closed; a recipe for such an MSI
 needs that rule changed and tried first.
 
+### An app package (`.msix`, `.appx`)
+
+**What the signature covers.** A package is a zip. Its signature is the part `AppxSignature.p7x`: the four bytes
+`PKCX` followed by the PKCS#7. The signed content is an `SpcIndirectDataContent` whose data is an `SpcSipInfo`
+(`OID_SPC_SIPINFO` in the processor, holding the GUID of a single package) and whose digest is `APPX` followed by tagged
+hashes: `AXPC` over the zip's records before the signature's record, `AXCD` over the central directory and the end
+records as they would be without the signature's entry, `AXCT` over the content of `[Content_Types].xml`, `AXBM`
+over the content of `AppxBlockMap.xml`, and `AXCI` over `AppxMetadata/CodeIntegrity.cat` when the package has
+one. This was read in `osslsigncode` 2.16's `appx.c` and confirmed on a real package: a SHA-256 over its bytes
+from the start to the signature's record, and over its central directory and end records adjusted in that way,
+gave exactly the two values that its signature holds.
+
+**What `osslsigncode` does not see.** `osslsigncode` 2.16 computes `AXPC` and `AXCD` over records that it writes
+again from the fields it parsed, not over the file's bytes. Tried on signed packages, each of these passes the tool
+alone: bytes between two records, or a record that no entry of the central directory lists; bytes between the
+signature's record and the central directory; a changed checksum in the record header of a part that has a
+data descriptor (the tool hashes zeros in place of its checksum and sizes); another disk number, or another number
+of entries on this disk, in the end record; a central directory in another order than the records (the tool sorts
+it); a signature file with bytes after the signature. Read in its source and not tried: it writes the zip64 extra
+field of a central directory entry itself and leaves the entry's other extra fields out of `AXCD`, and it reads only the hash method of `AppxBlockMap.xml`, not its hashes of
+the parts.
+
+**What the processor checks.** It reads the zip itself and computes `AXPC`, `AXCD`, `AXCT`, `AXBM` and `AXCI` over
+the bytes as they are in the file; each must equal the one that the signature holds, which must hold exactly these
+tags, in this order, with the digest algorithm of the signature (SHA-256, SHA-384 or SHA-512, and one that the
+recipe allows). So that no byte lies outside those hashes but the signature's own record, the file must be laid out
+like this, or it is refused:
+
+- the records lie one after the other from the first byte, each listed by the central directory in the order of
+  the file, each record header with the name, flags and method of its entry, a data descriptor where its flags say;
+- `AppxSignature.p7x` is the last record and the last entry, and the central directory begins where it ends;
+- the end records (the zip64 end record and its locator, when the file is zip64, and the end record) come right
+  after the central directory, with nothing after them and no comment; every disk number is 0, the counts agree, and
+  a zip64 end record has no extensible data;
+- no two entries have the same name, letter case aside; `AppxManifest.xml`, `AppxBlockMap.xml`,
+  `[Content_Types].xml` and `AppxSignature.p7x` are there; no entry is encrypted; every entry is stored or
+  deflated;
+- `AppxSignature.p7x` has no flags, extra field, comment or file attributes, its record header and its entry give
+  the same checksum and sizes, it inflates to exactly its size with nothing after the deflate stream, its checksum
+  matches, and it holds `PKCX` followed by exactly the signature that was read, nothing after it;
+- the package carries exactly one signature (no nested one), its `SpcSipInfo` is the single package's, byte for
+  byte, and it holds no `AppxMetadata/AppxBundleManifest.xml`.
+
+**The publisher in the manifest.** Microsoft's documentation of the manifest's `Identity` element says that its
+`Publisher` must match the subject of the certificate that signed the package; it does not say how Windows
+compares the two. The processor compares them exactly: the `Publisher` is read in one form only (fields separated
+by a comma and a space; a value in double quotes, a doubled quote standing for one, or without quotes and without
+any of `, + = " < > # ;` and without spaces around it; the keys `CN`, `O`, `OU`, `L`, `S`, `C`, `STREET`,
+`SERIALNUMBER`, `E`, `DC` or `OID.<numbers>`), and it must name every field of the signing certificate's subject,
+each with exactly its value, and no other (in any order). A manifest that declares a document type or entities, that
+is not UTF-8, or that has not exactly one `Identity` is refused. A genuine package whose `Publisher` is written in
+another form that Windows accepts is refused: that fails closed, and the form can be added once seen.
+
+**What is not covered.** The record header and the entry of `AppxSignature.p7x` are outside every hash. Of their
+fields the processor checks all that it can (above); left are the version numbers, the time and date, whether it is
+stored or deflated, and the deflate stream itself (the same content can be deflated into other bytes). Those
+fields say nothing that a reader of the package uses besides how to inflate the signature, and the inflated bytes are
+checked exactly. The certificates inside the signature are, as for a PE file, not covered (see item 2). How Windows
+(and `Add-AppxProvisionedPackage`) reads a package was not tried here; the checks above make that question small,
+because every byte that it could read, apart from those fields, is in a hash.
+
+**What is refused, and why.** A bundle (`.msixbundle`, `.appxbundle`, or a package that holds a bundle manifest or
+carries a bundle's `SpcSipInfo`): what a bundle's signature covers, and how Windows takes the packages inside it,
+were not established for this processor. An encrypted package (`.emsix`, `.eappx`, `.emsixbundle`,
+`.eappxbundle`, or an entry with an encryption flag): its content cannot be read here. An unsigned package, a
+package with more than one signature, and a file whose first bytes are not a zip record.
+
 ### What it runs
 
 The file is first copied to a new private temporary folder and hashed while it is copied; every check runs on
@@ -606,7 +677,8 @@ passed on):
     osslsigncode extract-signature -in <copy> -out <folder>/signature.p7
     osslsigncode verify -in <copy> -CAfile <folder>/code-roots.pem -TSA-CAfile <folder>/timestamp-roots.pem
 
-The two `.pem` files of the third command are written from the checked DER of the named roots. The version must
+The two `.pem` files of the third command are written from the checked DER of the named roots. For an app
+package the processor reads the copy itself as well (see "An app package"), before the verify step. The version must
 be 2.16 or later: the output was read with 2.16 (with OpenSSL 4.1), and a version that prints otherwise is
 refused by the checks of its output. The verify step has a time limit of 300 seconds (it fetches CRLs), the
 others 60.
@@ -625,7 +697,7 @@ can name another program. Without it the run stops: `brew install osslsigncode`.
 
 | Input | Required | Meaning |
 | --- | --- | --- |
-| `pathname` | yes | The downloaded `.exe` or `.msi` (any letter case). Another kind of file is refused, and so is a file whose first bytes are not those of its kind |
+| `pathname` | yes | The downloaded `.exe`, `.msi`, `.msix` or `.appx` (any letter case). Another kind of file is refused (a bundle and an encrypted package with the reason), and so is a file whose first bytes are not those of its kind |
 | `expected_signer` | yes | A dictionary of the signing certificate's subject fields: `CN`, `O` and `C`, and every one of `OU`, `L` and `ST` that the certificate carries. Each is compared exactly, as text; a field of these six that is not given must be absent. Another key is refused |
 | `code_signing_roots` | yes | The names of the pinned roots that the signing chain may end in: a list, or one text with commas |
 | `timestamp_roots` | yes | The same for the timestamp's chain |
@@ -659,7 +731,9 @@ back to before a revocation).
 **What it proves.** The file is one that the expected publisher signed, under a root that the recipe chose, with
 a timestamp, and the signing certificate was not on its CA's CRL when the run read it; for a PE file, that every
 byte is covered by the signature or checked here, except the checksum field, the table's entry in the header and
-the certificates that the signature carries (see item 2).
+the certificates that the signature carries (see item 2); for an app package, that every byte is in a hash that the
+signature holds, except the fields of the signature file's record that "An app package" names and the
+certificates, and that the manifest's `Publisher` names the signer.
 **What it does not prove.**
 - That the release is harmless: a bad release that the real publisher signed passes.
 - That it is the product and the version that the recipe wants: an older release, or another program that the
@@ -673,6 +747,7 @@ the certificates that the signature carries (see item 2).
 - Anything about the revocation of an intermediate certificate: only the signing certificate's and the
   timestamp certificate's CRLs are read, and OCSP is not used.
 - For an MSI, that every byte of the file is the publisher's (see "An MSI's container is not checked").
+- For an app package, that Windows reads it as the processor does, and anything about a bundle (refused).
 - That the certificates inside the signature are the publisher's: an added one passes (see item 2).
 
 A recipe that names a broad root (one that issues for many publishers) depends on the `expected_signer` fields to
@@ -1160,7 +1235,8 @@ the README of the product folder (for example `../Win-7Zip/README.md`). The fact
   names are lower case (`cimian_repo`, `cimian_dry_run`); a preference with an upper-case spelling of
   one of them is not read.
 
-The download must have a file name that ends in `.msi` or `.exe`. If the vendor's
+The download must have a file name that ends in `.msi`, `.exe` or an app package's ending (`.msix`,
+`.appx`, `.msixbundle`, `.appxbundle`). If the vendor's
 URL has none, set `filename` for `URLDownloader` in the download recipe.
 
 When a processor or a recipe changes, the override fails with "Failed local trust verification" until
@@ -1186,7 +1262,9 @@ time: throwaway roots, signing and timestamp certificates (with `openssl`), a sm
 a local timestamp (`osslsigncode sign` with `-TSA-certs`, `-TSA-key` and `-TSA-time`, so no timestamp server
 is asked), and the CRLs, served by a server on the loopback address. They change signed files in the ways
 that the certificate table allows (bytes after the table, inside the entry, a second entry, padding that is not
-zero, another entry type) and sign with SHA-1, SHA-384 and MD5. They need `osslsigncode` and OpenSSL 3.4
+zero, another entry type) and sign with SHA-1, SHA-384 and MD5. They also build small app packages (with
+`zipfile`, with and without data descriptors, and laid out as zip64 by hand), sign them with `osslsigncode`, and
+change them in each of the ways that "An app package" lists, among them the ones that pass the tool alone. They need `osslsigncode` and OpenSSL 3.4
 or later, and are skipped with the reason where either is missing. No MSI is built (no tool here writes one):
 the MSI rules are tested on the tool's output only. The tests of the inputs, of the pinned roots, of the DER
 reader (with signatures written byte by byte for the cases that no signing tool makes: two `SignerInfo`s, a key
@@ -1197,8 +1275,8 @@ over the network):
 
     AUTHENTICODE_SAMPLES=<folder> python3 -m unittest discover -s tests -t tests -p 'test_authenticode.py'
 
-The folder holds the installers under the name of the recipe's folder, for example `Win-Scratch.exe` or
-`Win-GeoGebra.msi`; a recipe without a file there is not checked.
+The folder holds the installers under the name of the recipe's folder, for example `Win-Scratch.exe`,
+`Win-GeoGebra.msi` or `Win-Example.msix`; a recipe without a file there is not checked.
 
 The tests of `GitHubNewestReleaseGuard` use made-up lists of releases in the shape of GitHub's answer and replace the function that sends the request; the tests of
 the request replace the lowest function (`open_request`), and a server on the loopback address answers the redirect tests. The recipes' own tests of the eight download

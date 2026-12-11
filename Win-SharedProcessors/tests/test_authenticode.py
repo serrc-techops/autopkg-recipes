@@ -15,6 +15,7 @@ tool's output need no tool.
 import calendar
 import hashlib
 import http.server
+import io
 import os
 import re
 import shutil
@@ -26,7 +27,10 @@ import sys
 import tempfile
 import threading
 import unittest
+import zipfile
+import zlib
 from unittest import mock
+from xml.sax import saxutils
 
 from _win_support import PROCESSOR_DIR, ProcessorError, new_processor, sha256_hex
 
@@ -1009,7 +1013,7 @@ def recipe_steps():
 
 
 @unittest.skipUnless(SAMPLES and OSSLSIGNCODE, "set AUTHENTICODE_SAMPLES to a folder of real installers "
-                     "(<folder>.exe or <folder>.msi, e.g. Win-Scratch.exe); needs osslsigncode and the network")
+                     "(<folder>.exe, .msi, .msix or .appx, e.g. Win-Scratch.exe); needs osslsigncode and the network")
 class RealSampleTests(unittest.TestCase):
     """Each recipe's step on a real installer that a person downloaded: it must pass, and a copy with one
     byte changed must not. The CRLs are fetched over the network. Never run by default."""
@@ -1091,7 +1095,7 @@ class InputTests(unittest.TestCase):
     def test_another_kind_of_file(self):
         other = os.path.join(self.folder, "setup.zip")
         shutil.copyfile(self.path, other)
-        self.refused("only .exe and .msi files are checked", pathname=other)
+        self.refused("only .exe, .msi, .msix and .appx files are checked", pathname=other)
 
     def test_the_expected_signer_must_give_cn_o_and_c_and_nothing_unknown(self):
         self.refused("it lacks O", expected_signer={"CN": "Example", "C": "US"})
@@ -1215,6 +1219,687 @@ class DerTests(unittest.TestCase):
             authenticode.decode_name_value(0x14, b"Example", "O")  # TeletexString is not read
         with self.assertRaises(authenticode.DerError):
             authenticode.decode_name_value(0x13, "ö".encode("utf-8"), "O")
+
+
+# ---- app packages (.msix, .appx) -------------------------------------------------------
+
+PUBLISHER = 'CN="Example, Inc.", O="Example, Inc.", L=Linz, S=Ober%ssterreich, C=AT' % O_UMLAUT
+BLOCK_MAP_METHODS = {
+    "sha256": "http://www.w3.org/2001/04/xmlenc#sha256",
+    "sha384": "http://www.w3.org/2001/04/xmldsig-more#sha384",
+    "sha512": "http://www.w3.org/2001/04/xmlenc#sha512",
+}
+CONTENT_TYPES = (b'<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/'
+                 b'2006/content-types"><Default Extension="xml" ContentType="application/vnd.ms-appx.manifest+xml"/>'
+                 b'<Default Extension="txt" ContentType="text/plain"/></Types>')
+ZIP_TIME = (2025, 1, 1, 0, 0, 0)
+
+
+def package_manifest(publisher=PUBLISHER, head=""):
+    return ('﻿<?xml version="1.0" encoding="utf-8"?>\n%s<Package xmlns="http://schemas.microsoft.com/appx/'
+            'manifest/foundation/windows10"><Identity Name="Example.App" Publisher=%s Version="%s" />'
+            '</Package>\n' % (head, saxutils.quoteattr(publisher), ".".join("1000"))).encode("utf-8")
+
+
+class Unseekable(io.RawIOBase):
+    """A stream that zipfile cannot seek in, so that it writes data descriptors."""
+
+    def __init__(self):
+        super().__init__()
+        self.data = bytearray()
+
+    def writable(self):
+        return True
+
+    def write(self, data):
+        self.data += data
+        return len(data)
+
+
+def build_package(path, manifest=None, method="sha256", descriptors=False, parts=(), extra=b"", change=None):
+    """An unsigned package: a payload, the manifest, the block map (only its HashMethod) and the content
+    types, written by zipfile. `parts` adds (name, bytes); `extra` is an extra field for every entry;
+    `change` gets the zip's bytes (a bytearray) before they are written."""
+    block_map = ('<?xml version="1.0" encoding="UTF-8"?>\n<BlockMap xmlns="http://schemas.microsoft.com/appx/2010/'
+                 'blockmap" HashMethod="%s"></BlockMap>\n' % BLOCK_MAP_METHODS[method]).encode("utf-8")
+    target = Unseekable() if descriptors else io.BytesIO()
+    with zipfile.ZipFile(target, "w") as archive:
+        for name_, content in ((("payload/app.txt", b"Example payload. " * 64), ("AppxManifest.xml",
+                                manifest or package_manifest())) + tuple(parts) +
+                               (("AppxBlockMap.xml", block_map), ("[Content_Types].xml", CONTENT_TYPES))):
+            info = zipfile.ZipInfo(name_, ZIP_TIME)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.extra = extra
+            archive.writestr(info, content)
+    data = bytearray(target.data if descriptors else target.getvalue())
+    if change:
+        change(data)
+    with open(path, "wb") as handle:
+        handle.write(bytes(data))
+    return path
+
+
+def zip_parts(data):
+    """The entries of a zip without zip64, in the order of its central directory: [name, record, entry],
+    where `record` is the local record's bytes (data descriptor included) and `entry` the central entry."""
+    count, size, offset = struct.unpack_from("<HII", data, len(data) - 22 + 10)
+    parts = []
+    pos = offset
+    starts = []
+    for _ in range(count):
+        name_length, extra_length, comment_length = struct.unpack_from("<HHH", data, pos + 28)
+        entry = bytearray(data[pos:pos + 46 + name_length + extra_length + comment_length])
+        parts.append([bytes(entry[46:46 + name_length]), None, entry])
+        starts.append(struct.unpack_from("<I", entry, 42)[0])
+        pos += len(entry)
+    bounds = sorted(starts) + [offset]
+    for part, start in zip(parts, starts):
+        part[1] = bytes(data[start:min(bound for bound in bounds if bound > start)])
+    return parts
+
+
+def zip_build(parts, gap=b"", tail=b"", end_changes=None, order=None):
+    """A zip from parts as zip_parts gives them; a part [None, bytes, None] is bytes that no entry lists.
+    `gap` lies between the last record and the central directory, `tail` between it and the end record;
+    `order` gives the order of the entries in the central directory (that of the records by default)."""
+    out = bytearray()
+    entries = []
+    for name_, record, entry in parts:
+        if name_ is not None:
+            entry = bytearray(entry)
+            struct.pack_into("<I", entry, 42, len(out))
+            entries.append(entry)
+        out += record
+    count = len(entries)
+    directory = b"".join(bytes(entries[index]) for index in (order or range(count)))
+    out += gap
+    offset = len(out)
+    out += directory + tail
+    end = bytearray(struct.pack("<4sHHHHIIH", b"PK\x05\x06", 0, 0, count, count, len(directory), offset, 0))
+    if end_changes:
+        end_changes(end)
+    return bytes(out + end)
+
+
+def as_zip64(data):
+    """A zip written by build_package with data descriptors, laid out as zip64: 24-byte descriptors, every
+    size and offset of the central directory in a zip64 extra field, the end record's fields marked and a
+    zip64 end record with its locator before it."""
+    out = bytearray()
+    directory = bytearray()
+    parts = zip_parts(data)
+    for name_, record, entry in parts:
+        crc, compressed, uncompressed = struct.unpack_from("<III", entry, 16)
+        name_length = struct.unpack_from("<H", entry, 28)[0]
+        record = record[:-16] + struct.pack("<4sIQQ", b"PK\x07\x08", crc, compressed, uncompressed)
+        extra = struct.pack("<HHQQQ", 1, 24, uncompressed, compressed, len(out))
+        head = bytearray(entry[:46])
+        struct.pack_into("<HH", head, 4, 45, 45)
+        struct.pack_into("<II", head, 20, 0xFFFFFFFF, 0xFFFFFFFF)
+        struct.pack_into("<HH", head, 30, len(extra), 0)
+        struct.pack_into("<I", head, 42, 0xFFFFFFFF)
+        directory += head + entry[46:46 + name_length] + extra
+        out += record
+    offset = len(out)
+    out += directory
+    record_at = len(out)
+    out += struct.pack("<4sQHHIIQQQQ", b"PK\x06\x06", 44, 45, 45, 0, 0, len(parts), len(parts), len(directory),
+                       offset)
+    out += struct.pack("<4sIQI", b"PK\x06\x07", 0, record_at, 1)
+    out += struct.pack("<4sHHHHIIH", b"PK\x05\x06", 0, 0, 0xFFFF, 0xFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0)
+    data[:] = out
+
+
+def signature_part(body, deflate=False, extra=b""):
+    """A record and an entry for AppxSignature.p7x holding `body`."""
+    data = body
+    if deflate:
+        packer = zlib.compressobj(9, zlib.DEFLATED, -zlib.MAX_WBITS)
+        data = packer.compress(body) + packer.flush()
+    method = 8 if deflate else 0
+    crc = zlib.crc32(body)
+    name_ = b"AppxSignature.p7x"
+    record = struct.pack("<4sHHHHHIIIHH", b"PK\x03\x04", 20, 0, method, 0, 0x21, crc, len(data), len(body),
+                         len(name_), len(extra)) + name_ + extra + data
+    entry = struct.pack("<4sHHHHHHIIIHHHHHII", b"PK\x01\x02", 45, 20, 0, method, 0, 0x21, crc, len(data), len(body),
+                        len(name_), len(extra), 0, 0, 0, 0, 0) + name_ + extra
+    return [name_, record, bytearray(entry)]
+
+
+def write_file(path, data):
+    with open(path, "wb") as handle:
+        handle.write(data)
+    return path
+
+
+def read_file(path):
+    with open(path, "rb") as handle:
+        return handle.read()
+
+
+@needs_tools
+class PackageTests(SigningTestCase):
+    """App packages signed by osslsigncode with the test PKI, and copies changed byte by byte."""
+
+    def package(self, signer="good", timestamp=True, **build):
+        FIXTURE.count += 1
+        source = build_package(os.path.join(FIXTURE.folder, "unsigned-%d.msix" % FIXTURE.count), **build)
+        target = os.path.join(FIXTURE.folder, "signed-%d.msix" % FIXTURE.count)
+        arguments = [OSSLSIGNCODE, "sign", "-certs", FIXTURE.pki.path(signer + ".pem"),
+                     "-key", FIXTURE.pki.path(signer + ".key")]
+        if timestamp:
+            arguments += ["-TSA-certs", FIXTURE.pki.path("tsa-chain.pem"), "-TSA-key", FIXTURE.pki.path("tsa.key"),
+                          "-TSA-time", str(TIMESTAMP_TIME)]
+        subprocess.run(arguments + ["-in", source, "-out", target], check=True, capture_output=True, timeout=120)
+        return target
+
+    def copy(self, data, suffix=".msix"):
+        FIXTURE.count += 1
+        return write_file(os.path.join(FIXTURE.folder, "changed-%d%s" % (FIXTURE.count, suffix)), data)
+
+    def tool_alone(self, path):
+        """The exit code of osslsigncode verify alone, with the test roots."""
+        code, _, _ = authenticode.run_tool(OSSLSIGNCODE, ["verify", "-in", path, "-CAfile", FIXTURE.pki.path("root.pem"),
+                                                          "-TSA-CAfile", FIXTURE.pki.path("tsaroot.pem")], 120)
+        return code
+
+    def signature_der(self, path):
+        return LayoutTests.extracted(self, path)
+
+    # -- what passes
+
+    def test_a_signed_package_passes(self):
+        path = self.package()
+        processor, messages = self.verify(path)
+        self.assertIs(processor.env["signature_verified"], True)
+        self.assertEqual(processor.env["signature_sha256"], sha256_hex(path))
+        self.assertEqual(processor.env["authenticode_signing_time"], "Jan  2 12:00:00 2025 GMT")
+        self.assertTrue(messages[0].startswith("Signature verified: %s, signed by" % os.path.basename(path)))
+        self.verify(write_file(path[:-5] + ".appx", read_file(path)))
+
+    def test_a_package_with_data_descriptors_passes(self):
+        path = self.package(descriptors=True)
+        self.assertTrue(struct.unpack_from("<H", read_file(path), 6)[0] & 8)
+        self.verify(path)
+
+    def test_a_zip64_package_passes(self):
+        path = self.package(descriptors=True, change=as_zip64)
+        self.assertTrue(authenticode.read_package(path).zip64)
+        self.verify(path)
+
+    def test_the_zip64_end_records_are_checked(self):
+        """Each change keeps the zip readable; the bytes it adds or moves are outside the hashes, or the
+        records disagree. Whether osslsigncode alone passes each is printed by the trials, not asserted."""
+        evil = b"EVILPAYLOAD!" * 4
+        data = read_file(self.package(descriptors=True, change=as_zip64))
+        record_at = len(data) - 22 - 20 - 56
+
+        def moved(change):
+            changed = bytearray(data)
+            change(changed)
+            locator = len(changed) - 22 - 20
+            record = changed.rfind(b"PK\x06\x06", 0, locator)
+            if record >= 0:
+                struct.pack_into("<Q", changed, locator + 8, record)
+            return bytes(changed)
+
+        def junk_before_record(changed):
+            changed[record_at:record_at] = evil
+
+        def extensible_data(changed):
+            changed[record_at + 56:record_at + 56] = evil
+            struct.pack_into("<Q", changed, record_at + 4, 44 + len(evil))
+
+        def claimed_data(changed):
+            struct.pack_into("<Q", changed, record_at + 4, 44 + len(evil))
+
+        def other_count(changed):
+            struct.pack_into("<Q", changed, record_at + 24, 3)
+
+        def unmarked_end(changed):
+            struct.pack_into("<H", changed, len(changed) - 22 + 8, 4)
+
+        def record_disk(changed):
+            struct.pack_into("<I", changed, record_at + 16, 1)
+
+        def no_locator(changed):
+            changed[len(changed) - 42:len(changed) - 38] = b"PK\x00\x00"
+
+        def no_record(changed):
+            changed[record_at:record_at + 4] = b"PK\x00\x00"
+
+        def locator_disks(changed):
+            struct.pack_into("<I", changed, len(changed) - 22 - 20 + 16, 2)
+
+        cases = {
+            "bytes between the central directory and the zip64 end record": (
+                moved(junk_before_record), "does not end where the end records begin"),
+            "extensible data in the zip64 end record": (moved(extensible_data), "is not right before its locator"),
+            "a zip64 end record that claims extensible data": (moved(claimed_data), "zip64 end record has extensible"),
+            "two numbers of entries in the zip64 end record": (moved(other_count), "gives two different numbers"),
+            "an end record that gives another number": (moved(unmarked_end), "do not agree"),
+            "a locator with two disks": (moved(locator_disks), "the zip64 locator names another disk"),
+            "a zip64 end record on another disk": (moved(record_disk), "the zip64 end record names another disk"),
+            "no locator": (moved(no_locator), "the zip64 locator is not right before the end record"),
+            "no zip64 end record": (moved(no_record), "the zip64 end record is not where its locator says"),
+        }
+        for case, (changed, fragment) in cases.items():
+            with self.subTest(case=case):
+                with self.assertRaisesRegex(authenticode.DerError, fragment):
+                    authenticode.read_package(self.copy(changed))
+                self.refused(self.copy(changed), "")
+
+    def test_the_signature_file_may_be_stored_instead_of_deflated(self):
+        path = self.package()
+        parts = zip_parts(read_file(path))
+        self.assertEqual(struct.unpack_from("<H", parts[-1][1], 8)[0], 8)  # osslsigncode deflates it
+        parts[-1] = signature_part(b"PKCX" + self.signature_der(path))
+        self.verify(self.copy(zip_build(parts)))
+
+    def test_the_publishers_fields_may_come_in_another_order(self):
+        publisher = 'C=AT, S=Ober%ssterreich, L=Linz, O="Example, Inc.", CN="Example, Inc."' % O_UMLAUT
+        self.verify(self.package(manifest=package_manifest(publisher)))
+
+    # -- the parts of the rule that do not depend on the container
+
+    def test_wrong_signer_fields_are_refused(self):
+        path = self.package()
+        for field, value in (("O", "Example Inc."), ("CN", "Example, Inc"), ("C", "DE"), ("L", "linz"),
+                             ("ST", "Oberosterreich")):
+            with self.subTest(field=field):
+                expected = dict(EXPECTED)
+                expected[field] = value
+                self.refused(path, "the signer's %s is" % field, expected_signer=expected)
+        self.refused(path, "has a field ST, which the recipe does not name",
+                     expected_signer={key: value for key, value in EXPECTED.items() if key != "ST"})
+
+    def test_another_publisher_is_refused(self):
+        path = self.package("other", manifest=package_manifest("CN=Example Other Publisher, O=Example Other "
+                                                               "Publisher, C=AT"))
+        self.refused(path, "the signer's CN is 'Example Other Publisher'")
+
+    def test_the_roots_are_those_that_the_recipe_names(self):
+        path = self.package()
+        self.refused(path, "refused the signature", code_signing_roots=["example-tsaroot"])
+        self.refused(path, "refused the signature", timestamp_roots=["example-root"])
+        self.refused(self.package("unpinned"), "refused the signature")
+
+    def test_a_package_without_a_timestamp_is_refused(self):
+        self.refused(self.package(timestamp=False), "has no timestamp")
+
+    def test_a_revoked_signing_certificate_is_refused(self):
+        self.assertIn("certificate revoked", self.refused(self.package("revoked"), "refused the signature"))
+
+    def test_the_digest_algorithm_is_the_recipes(self):
+        path = self.package(method="sha384")  # osslsigncode signs its SignerInfo with SHA-256 still
+        self.refused(path, "the file digest uses sha384, which the recipe does not allow")
+        self.refused(path, "the signer's digest uses sha256", digest_algorithms=["sha384"])
+        self.verify(path, digest_algorithms=["sha384", "sha256"])
+        self.refused(self.package(method="sha512"), "uses sha512", digest_algorithms=["sha256", "sha384"])
+
+    # -- the container
+
+    def test_an_unsigned_package_is_refused(self):
+        path = build_package(os.path.join(FIXTURE.folder, "unsigned-copy.msix"))
+        self.refused(path, "has no Authenticode signature")
+
+    def test_a_changed_byte_of_a_file_is_refused(self):
+        path = self.package()
+        data = bytearray(read_file(path))
+        data[zip_parts(data)[0][1].index(b"payload/app.txt") + 20] ^= 1  # in the payload's deflate stream
+        changed = self.copy(data)
+        self.assertNotEqual(self.tool_alone(changed), 0)
+        self.refused(changed, "the hash AXPC of the package is not the one that the signature holds")
+
+    def test_bytes_that_the_hashes_leave_out_are_refused(self):
+        """Each change here passes osslsigncode 2.16 alone; the processor refuses it."""
+        evil = b"EVILPAYLOAD!" * 16
+
+        def unlisted_record(parts):
+            record = struct.pack("<4sHHHHHIIIHH", b"PK\x03\x04", 20, 0, 0, 0, 0x21, zlib.crc32(evil), len(evil),
+                                 len(evil), 8, 0) + b"evil.exe" + evil
+            return zip_build(parts[:-1] + [[None, record, None]] + parts[-1:])
+
+        def swapped(parts):
+            return zip_build(parts, order=[1, 0] + list(range(2, len(parts))))
+
+        def disk(end):
+            struct.pack_into("<H", end, 4, 1)
+
+        def entries(end):
+            struct.pack_into("<H", end, 8, 9)
+
+        cases = {
+            "bytes before the signature file": (
+                lambda parts: zip_build(parts[:-1] + [[None, evil, None]] + parts[-1:]),
+                "the records are not one after the other"),
+            "a file that the central directory does not list": (unlisted_record, "the records are not one after"),
+            "bytes between the signature file and the central directory": (
+                lambda parts: zip_build(parts, gap=evil), "bytes between them are not covered"),
+            "a second central directory": (
+                lambda parts: zip_build(parts, gap=b"".join(bytes(part[2]) for part in parts)),
+                "bytes between them are not covered"),
+            "bytes between the central directory and the end record": (
+                lambda parts: zip_build(parts, tail=evil), "does not end where the end records begin"),
+            "another disk in the end record": (lambda parts: zip_build(parts, end_changes=disk),
+                                               "the zip end record names another disk"),
+            "another number of entries on this disk": (lambda parts: zip_build(parts, end_changes=entries),
+                                                       "numbers of entries are marked for zip64 or differ"),
+            "the central directory in another order than the records": (
+                swapped, "the records are not one after the other"),
+            "a signature file with bytes after the signature": (
+                lambda parts: zip_build(parts[:-1] + [signature_part(b"PKCX" + self.signature_der(path) + evil)]),
+                "AppxSignature.p7x does not hold exactly 'PKCX' followed by the signature that was read"),
+            "a signature file with an extra field": (
+                lambda parts: zip_build(parts[:-1] + [signature_part(b"PKCX" + self.signature_der(path),
+                                                                     extra=struct.pack("<HH", 0xCAFE, 12) + evil[:12])]),
+                "AppxSignature.p7x has an extra field or a comment"),
+        }
+        for case, (change, fragment) in cases.items():
+            with self.subTest(case=case):
+                path = self.package()
+                changed = self.copy(change(zip_parts(read_file(path))))
+                self.assertEqual(self.tool_alone(changed), 0, "osslsigncode alone passes it")
+                self.refused(changed, fragment)
+
+    def test_a_length_field_of_a_data_descriptor_entry_is_refused(self):
+        """osslsigncode 2.16 hashes zeros in place of the local header's checksum and sizes when the entry has a
+        data descriptor (appx.c:1711-1714), so a change there passes it; the bytes are the hashed ones here."""
+        path = self.package(descriptors=True)
+        data = bytearray(read_file(path))
+        struct.pack_into("<I", data, 14, 0x12345678)
+        changed = self.copy(data)
+        self.assertEqual(self.tool_alone(changed), 0)
+        self.refused(changed, "the hash AXPC of the package is not the one that the signature holds")
+
+    def test_bytes_after_the_end_record_or_a_comment_are_refused(self):
+        """osslsigncode 2.16 refuses these first (it reads the end record 22 bytes before the end, appx.c:2663),
+        so the processor's own guard is called directly to prove it."""
+        data = read_file(self.package())
+        commented = bytearray(data)
+        struct.pack_into("<H", commented, len(commented) - 2, 4)
+        for changed in (data + b"EVIL", bytes(commented) + b"EVIL"):
+            path = self.copy(changed)
+            self.assertNotEqual(self.tool_alone(path), 0)
+            processor, _ = new_processor(PROCESSOR, self.env(path))
+            with self.assertRaises(ProcessorError):
+                processor.main()
+            with self.assertRaisesRegex(authenticode.DerError, "does not end with a zip end record without a comment"):
+                authenticode.read_package(path)
+
+    def test_the_signature_file_must_be_the_last(self):
+        path = self.package()
+        parts = zip_parts(read_file(path))
+        self.refused(self.copy(zip_build(parts[:-2] + [parts[-1], parts[-2]])),
+                     "AppxSignature.p7x is not the last entry of the central directory")
+
+    def test_a_second_signature_file_is_refused(self):
+        path = self.package(parts=(("appxsignature.P7X", b"PKCX"),))
+        self.refused(path, "the same name, letter case aside")
+
+    def test_an_encrypted_entry_is_refused(self):
+        def encrypt(data):
+            directory = struct.unpack_from("<I", data, len(data) - 22 + 16)[0]
+            for at in (6, directory + 8):  # the first record and the first entry
+                struct.pack_into("<H", data, at, struct.unpack_from("<H", data, at)[0] | 1)
+        path = self.package(change=encrypt)
+        self.refused(path, "is encrypted: an encrypted package is not checked")
+
+    def test_a_bundle_is_refused(self):
+        path = self.package(parts=(("AppxMetadata/AppxBundleManifest.xml", b"<Bundle/>"),))
+        self.refused(path, "it is a bundle")
+        for extension in (".msixbundle", ".appxbundle"):
+            with self.subTest(extension=extension):
+                self.refused(self.copy(read_file(path), extension), "a bundle is not checked")
+
+    def test_a_nested_signature_is_refused(self):
+        """osslsigncode 2.16 does not nest a package's signatures; this one is a PE file's two."""
+        path = self.package()
+        nested = LayoutTests.extracted(self, FIXTURE.sign(source=FIXTURE.sign(), nest=True))
+        parts = zip_parts(read_file(path))
+        changed = self.copy(zip_build(parts[:-1] + [signature_part(b"PKCX" + nested)]))
+        self.refused(changed, "the package carries 2 signatures")
+
+    def test_a_hash_changed_with_the_file_breaks_the_signature(self):
+        """The hashes match the changed file; the signature over them does not."""
+        path = self.package()
+        der = bytearray(self.signature_der(path))
+        parts = zip_parts(read_file(path))
+        record = bytearray(parts[0][1])
+        record[-3] ^= 1  # the end of the payload's deflate stream: the record keeps its size
+        old = hashlib.sha256(b"".join(part[1] for part in parts[:-1])).digest()
+        parts[0][1] = bytes(record)
+        new = hashlib.sha256(b"".join(part[1] for part in parts[:-1])).digest()
+        self.assertEqual(der.count(old), 1)
+        der[der.index(old):der.index(old) + len(old)] = new
+        changed = self.copy(zip_build(parts[:-1] + [signature_part(b"PKCX" + bytes(der))]))
+        self.assertIn("Signature verification: failed", self.refused(changed, "refused the signature"))
+
+    def test_the_manifest_must_name_the_signer(self):
+        for publisher in ('CN="Example, Inc.", O="Example, Inc.", L=Linz, C=AT',
+                          'CN="Example, Inc.", O="Example Inc.", L=Linz, S=Ober%ssterreich, C=AT' % O_UMLAUT,
+                          PUBLISHER + ", OU=Example Unit", PUBLISHER.replace(", ", ",")):
+            with self.subTest(publisher=publisher):
+                self.refused(self.package(manifest=package_manifest(publisher)), "the manifest's Publisher")
+
+    def test_a_manifest_with_a_document_type_is_refused(self):
+        manifest = package_manifest(head='<!DOCTYPE Package [<!ENTITY x "y">]>\n')
+        self.refused(self.package(manifest=manifest), "declares a document type or entities")
+
+    def test_each_field_of_the_layout_is_read_strictly(self):
+        """Changes that the processor refuses while it reads the layout, before any hash."""
+        stored = self.package()
+        parts = zip_parts(read_file(stored))
+        parts[-1] = signature_part(b"PKCX" + self.signature_der(stored))
+        data = zip_build(parts)
+        directory = struct.unpack_from("<I", data, len(data) - 22 + 16)[0]
+        signature_entry = directory + sum(len(part[2]) for part in parts[:-1])
+        signature_record = sum(len(part[1]) for part in parts[:-1])
+        body_size = struct.unpack_from("<I", parts[-1][2], 24)[0]
+        authenticode.read_package(self.copy(data))
+
+        def at(*changes):
+            changed = bytearray(data)
+            for offset, form, value in changes:
+                struct.pack_into(form, changed, offset, value)
+            return bytes(changed)
+
+        def counts(end):
+            struct.pack_into("<HH", end, 8, 4, 4)
+
+        cases = {
+            "gives a comment that the file does not hold": at((len(data) - 2, "<H", 4)),
+            "holds 5 entries, the end record says 4": zip_build(parts, end_changes=counts),
+            "is compressed with method 12": at((8, "<H", 12), (directory + 10, "<H", 12)),
+            "has another name than its entry": at((30, "<B", ord("q"))),
+            "has other flags or another method than its entry": at((6, "<H", 0x800)),
+            "does not begin as a zip record does": at((0, "<I", 0)),
+            "the record of AppxSignature.p7x has flags": at((signature_record + 6, "<H", 0x800),
+                                                           (signature_entry + 8, "<H", 0x800)),
+            "the entry of AppxSignature.p7x has file attributes": at((signature_entry + 38, "<I", 0x20)),
+            "the record of AppxSignature.p7x and its entry give another checksum": at((signature_record + 14, "<I", 1)),
+            "AppxSignature.p7x does not have the checksum": at((signature_entry + 16, "<I", 1),
+                                                               (signature_record + 14, "<I", 1)),
+            "AppxSignature.p7x is stored with": at((signature_entry + 24, "<I", body_size + 1),
+                                                   (signature_record + 22, "<I", body_size + 1)),
+            "the zip end record names another disk": at((len(data) - 22 + 6, "<H", 1)),
+        }
+        for fragment, changed in cases.items():
+            with self.subTest(case=fragment):
+                with self.assertRaisesRegex(authenticode.DerError, re.escape(fragment)):
+                    authenticode.read_package(self.copy(changed))
+
+    def test_a_data_descriptor_must_be_where_the_flags_say(self):
+        data = bytearray(read_file(self.package(descriptors=True)))
+        size = struct.unpack_from("<I", zip_parts(data)[0][2], 20)[0]
+        name_length = struct.unpack_from("<H", data, 26)[0]
+        data[30 + name_length + size] ^= 1
+        with self.assertRaisesRegex(authenticode.DerError, "has no data descriptor where its flags say"):
+            authenticode.read_package(self.copy(bytes(data)))
+
+    def test_the_parts_of_a_package_are_required(self):
+        unsigned = build_package(os.path.join(FIXTURE.folder, "unsigned-parts.msix"))
+        with self.assertRaisesRegex(authenticode.DerError, "no part named exactly AppxSignature.p7x"):
+            authenticode.read_package(unsigned)
+        path = self.package()
+        parts = zip_parts(read_file(path))
+        for index, part in enumerate(parts):
+            if part[0] == b"AppxBlockMap.xml":
+                for piece in (1, 2):
+                    changed = bytearray(part[piece])
+                    at = changed.index(b"AppxBlockMap.xml")
+                    changed[at:at + 4] = b"appx"
+                    parts[index][piece] = bytes(changed)
+        with self.assertRaisesRegex(authenticode.DerError, "no part named exactly AppxBlockMap.xml"):
+            authenticode.read_package(self.copy(zip_build(parts)))
+
+    def test_the_size_limits_hold(self):
+        path = self.package()
+        with mock.patch.object(authenticode, "MAX_CENTRAL_DIRECTORY_BYTES", 64):
+            with self.assertRaisesRegex(authenticode.DerError, "central directory is larger than 64 bytes"):
+                authenticode.read_package(path)
+        package = authenticode.read_package(path)
+        with mock.patch.object(authenticode, "MAX_PART_BYTES", 64):
+            with self.assertRaisesRegex(authenticode.DerError, "AppxManifest.xml is larger than 64 bytes"):
+                authenticode.read_part(package, "AppxManifest.xml")
+        with mock.patch.object(authenticode, "MAX_SIGNATURE_BYTES", 64):
+            with self.assertRaisesRegex(authenticode.DerError, "AppxSignature.p7x is larger than 64 bytes"):
+                authenticode.read_package(path)
+
+    def test_a_package_digest_outside_the_list_is_refused(self):
+        path = self.package()
+        der = self.signature_der(path)
+        with mock.patch.object(authenticode, "PACKAGE_DIGESTS", ("sha384",)):
+            with self.assertRaisesRegex(authenticode.DerError, "the package's hashes use sha256"):
+                authenticode.check_package(path, der)
+
+    def test_a_pe_file_named_msix_and_a_package_named_exe_are_refused(self):
+        self.refused(self.copy(read_file(FIXTURE.sign())), "the file does not begin as an .msix file does")
+        self.refused(self.copy(read_file(self.package()), ".exe"), "the file does not begin as an .exe file does")
+
+
+class PackageStructureTests(unittest.TestCase):
+    """The package rules that need no tool."""
+
+    def test_the_publisher_is_read_in_one_strict_form(self):
+        self.assertEqual(authenticode.parse_publisher('CN="A, ""B""", O=C D, OID.%s=X' % ".".join(("2", "5", "4", "97"))),
+                         [((2, 5, 4, 3), 'A, "B"'), ((2, 5, 4, 10), "C D"), ((2, 5, 4, 97), "X")])
+        for text in ("CN=A,O=B", "CN=A;;O=B", 'CN="A"..O=B', "CN=A, X=B", "CN= A", "CN=A ", "CN=", 'CN="A', "CN=A;B", "CN=A+O=B", "CN",
+                     "OID.2.05=A", 'CN=""'):
+            with self.subTest(text=text):
+                with self.assertRaises(authenticode.DerError):
+                    authenticode.parse_publisher(text)
+
+    def test_the_publisher_names_every_field_of_the_subject_and_no_other(self):
+        data = memoryview(certificate(7))
+        signer = authenticode.Certificate(data, authenticode.elements(data, 0, len(data))[0])
+        authenticode.check_publisher(signer, 'CN="Example, Inc.", O="Example, Inc.", C=AT')
+        authenticode.check_publisher(signer, 'C=AT, O="Example, Inc.", CN="Example, Inc."')
+        for text in ('CN="Example, Inc.", O="Example, Inc."', 'CN="Example, Inc.", O="Example, Inc.", C=AT, L=Linz',
+                     'CN="Example, Inc.", O="Example, Inc.", C=at', 'CN="Example, Inc.", CN="Example, Inc.", C=AT'):
+            with self.subTest(text=text):
+                with self.assertRaises(authenticode.DerError):
+                    authenticode.check_publisher(signer, text)
+
+    def test_the_manifest_is_read_with_care(self):
+        self.assertEqual(authenticode.manifest_publisher(package_manifest()), PUBLISHER)
+        cases = {
+            "declares a document type": package_manifest(head="<!DOCTYPE Package>\n"),
+            "is not UTF-8": package_manifest().replace(b"Linz", b"L\xffnz"),
+            "is not well-formed": package_manifest().replace(b"</Package>", b""),
+            "Identity elements, not exactly one": package_manifest().replace(b"</Package>",
+                                                                              b"<Identity Publisher='CN=X'/></Package>"),
+            "has no Publisher": package_manifest().replace(b"Publisher=", b"Other="),
+            "root is not a Package": package_manifest().replace(b"<Package", b"<Bundle").replace(b"</Package>",
+                                                                                               b"</Bundle>"),
+        }
+        for fragment, xml in cases.items():
+            with self.subTest(case=fragment):
+                with self.assertRaisesRegex(authenticode.DerError, fragment):
+                    authenticode.manifest_publisher(xml)
+
+    def signed_content(self, kind, sip_info):
+        content = seq(oid(authenticode.OID_SPC_INDIRECT_DATA),
+                      der(0xA0, seq(seq(oid(kind), sip_info), seq(seq(oid(SHA256), NULL), der(0x04, b"APPX")))))
+        body = seq(integer(1), der(0x31, algorithm(SHA256, NULL)), content, der(0xA0, certificate(1001)),
+                   der(0x31, signer_info()))
+        return memoryview(seq(oid(authenticode.OID_SIGNED_DATA), der(0xA0, body)))
+
+    def test_the_signed_content_must_be_a_single_packages(self):
+        package = authenticode.APPX_SIP_INFO
+        self.assertEqual(authenticode.package_signed_content(self.signed_content(authenticode.OID_SPC_SIPINFO, package)),
+                         (SHA256, b"APPX"))
+        bundle = package.replace(bytes.fromhex("4bdfc50a07cee24db76e23c839a09fd1"),
+                                 bytes.fromhex("b3585f0fdeaa9a4ba43495742d92eceb"))
+        with self.assertRaisesRegex(authenticode.DerError, "not the one of a single package"):
+            authenticode.package_signed_content(self.signed_content(authenticode.OID_SPC_SIPINFO, bundle))
+        with self.assertRaisesRegex(authenticode.DerError, "not a package's"):
+            authenticode.package_signed_content(self.signed_content((1, 3, 6, 1, 4, 1, 311, 2, 1, 15), package))
+
+    def test_the_signed_hashes_are_exactly_the_tags_in_their_order(self):
+        good = b"APPX" + b"".join(tag + bytes([n]) * 32 for n, tag in enumerate(authenticode.APPX_HASH_TAGS))
+        self.assertEqual(sorted(authenticode.package_hash_values(good, 32, False)), sorted(authenticode.APPX_HASH_TAGS))
+        for blob, code_integrity in ((good, True), (good + b"AXCI" + b"\0" * 32, False), (good[:-1], False),
+                                     (b"APPY" + good[4:], False), (b"APPX" + good[40:76] + good[4:40] + good[76:],
+                                                                   False)):
+            with self.assertRaises(authenticode.DerError):
+                authenticode.package_hash_values(blob, 32, code_integrity)
+        authenticode.package_hash_values(good + b"AXCI" + b"\0" * 32, 32, True)
+
+    def central_entry(self, sizes=(5, 5), offset=0, disk=0, extra=b""):
+        name_ = b"a.txt"
+        return bytearray(struct.pack("<4sHHHHHHIIIHHHHHII", b"PK\x01\x02", 45, 45, 0, 0, 0, 0, 0, sizes[0], sizes[1],
+                                     len(name_), len(extra), 0, disk, 0, 0, offset) + name_ + extra)
+
+    def test_a_central_entry_reads_its_zip64_field_exactly(self):
+        mark = 0xFFFFFFFF
+        entry = authenticode.ZipEntry(self.central_entry((mark, mark), mark, extra=struct.pack(
+            "<HHQQQ", 1, 24, 7, 6, 99)), 0)
+        self.assertEqual((entry.uncompressed, entry.compressed, entry.offset), (7, 6, 99))
+        cases = {
+            "marks a field for zip64 but has no zip64 extra field": self.central_entry(offset=mark),
+            "has a zip64 extra field of 16 bytes, not the 24": self.central_entry(
+                (mark, mark), mark, extra=struct.pack("<HHQQ", 1, 16, 7, 6)),
+            "has a zip64 extra field that none of its fields calls for": self.central_entry(
+                extra=struct.pack("<HHQ", 1, 8, 7)),
+            "has two zip64 extra fields": self.central_entry(
+                offset=mark, extra=struct.pack("<HHQ", 1, 8, 0) * 2),
+            "lies on another disk": self.central_entry(disk=1),
+        }
+        cases = list(cases.items()) + [
+            ("the extra field of the entry 'a.txt' is cut off", self.central_entry(extra=b"\x01\x00\x08")),
+            ("the extra field of the entry 'a.txt' is cut off", self.central_entry(extra=b"\x01\x00\x08\x00" + b"\0" * 4)),
+        ]
+        for fragment, data in cases:
+            with self.subTest(case=fragment):
+                with self.assertRaisesRegex(authenticode.DerError, re.escape(fragment)):
+                    authenticode.ZipEntry(data, 0)
+
+    def test_a_part_must_have_its_checksum(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        data = bytearray(read_file(build_package(os.path.join(folder, "p.zip"))))
+        parts = zip_parts(data)
+        package = authenticode.Package()
+        package.path = os.path.join(folder, "p.zip")
+        directory = struct.unpack_from("<I", data, len(data) - 22 + 16)[0]
+        entry = authenticode.ZipEntry(data[directory:], len(parts[0][2]))
+        entry.data_start = len(parts[0][1]) + 30 + len(entry.raw_name)
+        package.by_name = {entry.name: entry}
+        self.assertEqual(authenticode.read_part(package, "AppxManifest.xml"), package_manifest())
+        entry.crc ^= 1
+        with self.assertRaisesRegex(authenticode.DerError, "AppxManifest.xml does not have the checksum"):
+            authenticode.read_part(package, "AppxManifest.xml")
+
+    def test_a_part_must_inflate_to_exactly_its_size(self):
+        packer = zlib.compressobj(9, zlib.DEFLATED, -zlib.MAX_WBITS)
+        stream = packer.compress(b"content" * 10) + packer.flush()
+        self.assertEqual(authenticode.inflate_exactly(stream, 8, 70, "x"), b"content" * 10)
+        for raw, size in ((stream + b"\0", 70), (stream, 69), (stream, 71), (stream[:-2], 70)):
+            with self.assertRaises(authenticode.DerError):
+                authenticode.inflate_exactly(raw, 8, size, "x")
+        with self.assertRaises(authenticode.DerError):
+            authenticode.inflate_exactly(b"abc", 0, 4, "x")
 
 
 class OutputTests(unittest.TestCase):
