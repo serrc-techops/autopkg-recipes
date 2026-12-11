@@ -5,10 +5,11 @@ processors is compared with what that processor declares: the shared ones
 (see ../../Win-SharedProcessors) and this folder's own FoxitInfoProvider
 (tested in test_info_provider.py). The shared folder's tests are run separately.
 
-The download of this program has NO hard check (Foxit publishes no hash, and a
-signature check in this recipe). The tests make sure that nobody can
-overlook that: the Description of both recipes and the top of the README say
-it, and no recipe invents a check. The label of the EXE is read from the file
+Foxit publishes no hash: the download is verified by its Authenticode signature
+(the shared AuthenticodeVerifier, tested in its own folder). The tests make sure
+that the step is there, that its arguments are ones the processor declares, that
+the Descriptions and the README say what it proves and that it has not run under
+AutoPkg yet, and that no recipe sets a verified flag or an allowance itself. The label of the EXE is read from the file
 itself by the shared WindowsExeVersion step; the tests check its place in the
 chain and, with a small PE file built in a temporary folder, the chain as a whole.
 """
@@ -84,7 +85,8 @@ def read(path):
 def processor_classes():
     import importlib
     classes = {OWN_PROCESSOR: own.FoxitInfoProvider}
-    for name in ("PcmanImporter", "CimianImporter", "ChecksumVerifier", "GitHubAssetDigest", "WindowsExeVersion"):
+    for name in ("PcmanImporter", "CimianImporter", "ChecksumVerifier", "GitHubAssetDigest", "WindowsExeVersion",
+                 "AuthenticodeVerifier"):
         classes[name] = getattr(importlib.import_module(name), name)
     return classes
 
@@ -129,7 +131,7 @@ class RecipeFileTests(unittest.TestCase):
     def test_the_download_steps_in_order(self):
         steps = [step["Processor"] for step in load(DOWNLOAD)["Process"]]
         self.assertEqual(steps, [OWN_PROCESSOR, "URLDownloader", "EndOfCheckPhase",
-                                 SHARED_PREFIX + "WindowsExeVersion"])
+                                 SHARED_PREFIX + "AuthenticodeVerifier", SHARED_PREFIX + "WindowsExeVersion"])
 
     def test_the_pcman_recipe_has_one_step(self):
         steps = [step["Processor"] for step in load(PCMAN)["Process"]]
@@ -312,61 +314,119 @@ class RecipeFileTests(unittest.TestCase):
             self.assertNotRegex(text, r"(?i)\bwas tried\b")
 
 
-class NotVerifiedTests(unittest.TestCase):
-    """The download has no hard check. The recipes must say so in their first sentence."""
+SIGNER = {"CN": "FOXIT SOFTWARE INC.", "O": "FOXIT SOFTWARE INC.", "L": "Fremont", "ST": "California", "C": "US"}
+ROOT = "digicert-trusted-root-g4"
+NOT_RUN_SENTENCE = "The signature step was added on 2026-12-10 and has not run under AutoPkg yet."
 
-    def test_the_description_of_both_recipes_begins_by_saying_that_nothing_is_verified(self):
-        for path in (DOWNLOAD, PCMAN):
+
+def flat(text):
+    return re.sub(r"\s+", " ", text)
+
+
+class SignatureTests(unittest.TestCase):
+    """Foxit publishes no hash: the download is verified by its signature. The step comes after
+    EndOfCheckPhase and acts on the downloaded file, and the recipes and the README say what it proves."""
+
+    def step(self):
+        steps = [step for step in load(DOWNLOAD)["Process"] if step["Processor"].endswith("/AuthenticodeVerifier")]
+        self.assertEqual(len(steps), 1)
+        return steps[0]
+
+    def test_the_step_checks_the_downloaded_file_with_foxits_name_and_the_pinned_root(self):
+        import AuthenticodeVerifier
+        arguments = self.step()["Arguments"]
+        self.assertEqual(arguments["pathname"], "%pathname%")
+        self.assertEqual(arguments["expected_signer"], SIGNER)
+        self.assertNotIn("OU", arguments["expected_signer"])
+        self.assertEqual(arguments["code_signing_roots"], [ROOT])
+        self.assertEqual(arguments["timestamp_roots"], [ROOT])
+        self.assertIn(ROOT, AuthenticodeVerifier.PINNED_ROOTS)
+        self.assertNotIn("osslsigncode_path", arguments)
+        # Foxit signs twice, with SHA-1 and with SHA-256: both are allowed by name, and nothing else.
+        self.assertEqual(arguments["digest_algorithms"], ["sha1", "sha256"])
+        readme = open(os.path.join(RECIPE_DIR, "README.md"), encoding="utf-8").read()
+        self.assertIn("the recipe allows `sha1` and `sha256` by name (`digest_algorithms`)", " ".join(readme.split()))
+        self.assertIn("The recipe should drop `sha1` when Foxit does", " ".join(readme.split()))
+        declared = AuthenticodeVerifier.AuthenticodeVerifier.input_variables
+        for key in arguments:
+            self.assertIn(key, declared)
+
+    def test_the_step_comes_right_after_the_check_phase_and_before_the_version_is_read(self):
+        names = [step["Processor"] for step in load(DOWNLOAD)["Process"]]
+        self.assertEqual(names.index("EndOfCheckPhase") + 1, names.index(SHARED_PREFIX + "AuthenticodeVerifier"))
+        self.assertEqual(names.index(SHARED_PREFIX + "AuthenticodeVerifier") + 1,
+                         names.index(SHARED_PREFIX + "WindowsExeVersion"))
+
+    def test_the_signature_pair_is_what_both_importers_accept(self):
+        import AuthenticodeVerifier
+        import CimianImporter
+        import PcmanImporter
+        outputs = AuthenticodeVerifier.AuthenticodeVerifier.output_variables
+        for module in (CimianImporter, PcmanImporter):
+            self.assertIn(module.SIGNATURE_FLAG_VARIABLE, outputs)
+            self.assertIn(module.SIGNATURE_HASH_VARIABLE, outputs)
+
+    def test_every_description_says_how_the_download_is_verified_first(self):
+        self.assertIn("verified by the Authenticode signature of the vendor's installer, not by a hash",
+                      first_sentence(load(DOWNLOAD)["Description"]))
+        for path in (PCMAN, CIMIAN):
             with self.subTest(path=os.path.basename(path)):
-                sentence = first_sentence(load(path)["Description"])
-                self.assertIn("NOT verified yet", sentence)
+                self.assertIn("This import is verified by the signature step of the download recipe",
+                              first_sentence(load(path)["Description"]))
+                self.assertNotIn("NOT verified yet", load(path)["Description"])
+        self.assertNotIn("NOT verified yet", load(DOWNLOAD)["Description"])
 
-    def test_the_download_description_names_the_two_missing_checks(self):
-        sentence = first_sentence(load(DOWNLOAD)["Description"])
-        self.assertIn("no hash", sentence)
-        self.assertIn("signature", sentence)
+    def test_the_download_description_says_what_is_checked_and_what_is_not(self):
+        text = flat(load(DOWNLOAD)["Description"])
+        for needle in ("Foxit publishes no hash for the file", "AuthenticodeVerifier", "after EndOfCheckPhase",
+                       "CN and O FOXIT SOFTWARE INC. in capitals with the final full stop, L Fremont, ST California, C US, and no OU",
+                       ROOT, "verified timestamp", "CRLs", "signature_verified and signature_sha256",
+                       "does not prove that a release that Foxit itself signed is harmless",
+                       "not the intermediate's", "needs osslsigncode", NOT_RUN_SENTENCE):
+            self.assertIn(needle, text)
+
+    def test_the_child_descriptions_name_the_flag_of_each_importer_for_a_run_without_the_step(self):
+        cimian = flat(load(CIMIAN)["Description"])
+        self.assertIn("Without that step CimianImporter refuses a real run unless the override sets "
+                      "cimian_allow_unverified to true", cimian)
+        self.assertNotIn("pcman", cimian)
+        pcman = flat(load(PCMAN)["Description"])
+        self.assertIn("Without that step the shared importer refuses a real run unless the override sets "
+                      "pcman_allow_unverified to true", pcman)
+        self.assertIn("so a real run needs only the dry-run switch of the override", cimian)
+        self.assertIn("so a real run needs only the dry-run switch of the override", pcman)
+        for text in (cimian, pcman):
+            self.assertIn("published, NOT verified", text)
 
     def test_the_pcman_description_names_what_is_not_established_for_an_exe(self):
-        text = re.sub(r"\s+", " ", load(PCMAN)["Description"])
+        text = flat(load(PCMAN)["Description"])
         self.assertIn("whether the package tool checks that an EXE is the same product as the template was NOT established", text)
         self.assertNotIn("upgrade code", text)  # that check is an MSI's
         self.assertIn("pcman_dry_run", text)
 
-    def test_the_descriptions_say_that_a_real_run_is_refused_unless_the_override_allows_it(self):
-        for path in (DOWNLOAD, PCMAN):
-            text = re.sub(r"\s+", " ", load(path)["Description"])
-            with self.subTest(path=os.path.basename(path)):
-                self.assertIn("refuses a real run" if path == DOWNLOAD else "A real run is refused", text)
-                self.assertIn("pcman_allow_unverified", text)
-                self.assertIn("true", text)
-
     def test_no_recipe_sets_the_allowance_or_a_verified_flag_itself(self):
-        for path in (DOWNLOAD, PCMAN):
+        for path in (DOWNLOAD, PCMAN, CIMIAN):
             text = read(path)
-            self.assertNotIn("<key>pcman_allow_unverified</key>", text)
-            self.assertNotIn("checksum_verified", text)
-            self.assertNotIn("signature_verified", text)
+            for word in ("<key>pcman_allow_unverified</key>", "<key>cimian_allow_unverified</key>",
+                         "<key>checksum_verified</key>", "<key>signature_verified</key>",
+                         "<key>signature_sha256</key>", "<key>checksum_sha256</key>"):
+                self.assertNotIn(word, text)
 
-    def test_no_step_of_the_chain_sets_the_verified_flag(self):
-        """The importer refuses a real run unless a step set checksum_verified: none of the
-        steps of this chain is one that does."""
+    def test_no_step_of_the_chain_but_the_signature_step_sets_a_verified_flag(self):
         classes = processor_classes()
         names = [step["Processor"].rsplit("/", 1)[-1] for step in load(DOWNLOAD)["Process"] + load(PCMAN)["Process"]]
         for name in names:
-            if name in classes:
-                self.assertNotIn("checksum_verified", classes[name].output_variables, name)
-                self.assertNotIn("checksum_sha256", classes[name].output_variables, name)
+            if name in classes and name != "AuthenticodeVerifier":
+                for variable in ("checksum_verified", "checksum_sha256", "signature_verified", "signature_sha256"):
+                    self.assertNotIn(variable, classes[name].output_variables, name)
         self.assertNotIn("ChecksumVerifier", names)
 
     def test_no_recipe_invents_a_checksum_step(self):
-        for path in (DOWNLOAD, PCMAN):
+        for path in (DOWNLOAD, PCMAN, CIMIAN):
             text = read(path)
-            self.assertNotIn("ChecksumVerifier", text)
-            self.assertNotIn("GitHubAssetDigest", text)
-            self.assertNotIn("expected_sha256", text)
-            self.assertNotIn("sha256", text.lower())
+            for word in ("ChecksumVerifier", "GitHubAssetDigest", "expected_sha256", "CodeSignatureVerifier"):
+                self.assertNotIn(word, text)
             self.assertIsNone(HEX_64.search(text))
-            self.assertNotIn("CodeSignatureVerifier", text)
 
     def test_the_readme_opens_with_a_bold_status_line(self):
         lines = [line for line in read(README).splitlines() if line.strip()]
@@ -374,25 +434,61 @@ class NotVerifiedTests(unittest.TestCase):
         status = lines[2] if lines[1].startswith("A Windows recipe pair") else lines[1]
         self.assertTrue(status.startswith("**Status."), status[:60])
         self.assertTrue(status.endswith("**"))
-        for needle in ("NOT verified", "signature", "REFUSES a real run", "pcman_allow_unverified",
-                       "Do not set it before a signature check is part of this recipe",
-                       "pcman import <file> --template foxitreader --version <the label>",
-                       "an EXE needs `--version`"):
-            self.assertIn(needle, status)
+        for needle in ("The download is verified by its signature, not by a hash (Foxit publishes none)",
+                       "`AuthenticodeVerifier`", NOT_RUN_SENTENCE,
+                       "The refused run above was made before the step existed",
+                       "Read on 2026-12-10 with `osslsigncode` 2.x",
+                       "`FoxitPDFReader-2026.2.2-L10N-x64.exe`, 291885704 bytes",
+                       "timestamped 2026-11-21 20:50:45 GMT",
+                       "`CN=FOXIT SOFTWARE INC.`, `O=FOXIT SOFTWARE INC.`, `L=Fremont`, `ST=California`, `C=US`, and no `OU`",
+                       "`DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1`", "`DigiCert Trusted Root G4`",
+                       "`DigiCert SHA256 RSA4096 Timestamp Responder 2026 1`",
+                       "Without that step (a copy of the recipe that lacks it) the shared importer REFUSES a real run"):
+            self.assertIn(needle, flat(status))
+        self.assertNotIn("The download is NOT verified", status)
 
-    def test_the_readme_says_what_still_protects_and_that_it_is_not_enough(self):
-        text = re.sub(r"\s+", " ", read(README))
-        self.assertIn("The address.", text)
-        self.assertIn("It does not show what the signed address that follows it serves.", text)
-        self.assertIn("Whether it has an equivalent check for an EXE was NOT established by the writer.", text)
-        self.assertIn("do not replace a verification", text)
-        self.assertIn("a real run is refused before the package tool starts", text)
-        self.assertIn("An installer of another content under the same address would pass all of these.", text)
+    def test_the_not_run_sentence_is_in_the_readme_once_and_nowhere_else_in_it(self):
+        self.assertEqual(flat(read(README)).count(NOT_RUN_SENTENCE), 1)
+        self.assertEqual(flat(read(README)).count("has not run under AutoPkg yet"), 1)
 
-    def test_the_real_run_step_says_not_yet(self):
+    def test_the_readme_says_what_the_signature_proves_and_what_not(self):
+        text = flat(read(README))
+        for needle in ("**The download is verified by its signature.**", "`CN=FOXIT SOFTWARE INC.`",
+                       "`O=FOXIT SOFTWARE INC.`", "(capitals, with the final full stop)", "`L=Fremont`",
+                       "`ST=California`", "`C=US`", "and no `OU`", "`digicert-trusted-root-g4`",
+                       "the step stops the run until a person has looked and changed the recipe",
+                       "**What the signature does not prove.**",
+                       "a bad release that Foxit itself signed passes", "only the signing certificate's CRL is read",
+                       "an older one that is still valid can be handed over",
+                       "the step passes any file that Foxit signed, also an older release served again at the address",
+                       "the signature names the publisher, not the program",
+                       "**The step needs `osslsigncode`**", "That is a reading of the file with the tool, not a run of the step.",
+                       "The address.", "It does not show what the signed address that follows it serves.",
+                       "Whether it has an equivalent check for an EXE was NOT established by the writer.",
+                       "Without the signature step, an installer of another content under the same address would pass all of these."):
+            self.assertIn(needle, text)
+        self.assertNotIn("a signature check is not built", text)
+        self.assertNotIn("NOT verified yet", text)
+
+    def test_the_real_run_steps_need_only_the_dry_run_switch(self):
         text = read(README)
-        self.assertIn("## d. Switch a real run on (NOT YET: see the status line)", text)
+        self.assertIn("### 4. Switch a real run on\n", text)
+        self.assertIn("## d. Switch a real run on\n", text)
+        self.assertNotIn("NOT YET", text)
+        self.assertIn("That one line is enough: the signature step verifies the download.", flat(text))
+        self.assertIn("The signature step verifies the download, so one line in the override is enough", flat(text))
         self.assertLess(text.index("**Status."), text.index("## a."))
+
+    def test_the_readme_gives_no_instruction_to_allow_an_unverified_run(self):
+        text = read(README)
+        self.assertNotIn("Add :Input:pcman_allow_unverified", text)
+        self.assertNotIn("Add :Input:cimian_allow_unverified", text)
+        self.assertNotIn("Do not set it before", text)
+        self.assertNotIn("published WITHOUT a verified download", text)
+
+    def test_the_readme_needs_osslsigncode_in_both_ways(self):
+        text = flat(read(README))
+        self.assertEqual(text.count("`osslsigncode` on the build machine** (`brew install osslsigncode`)"), 2)
 
     def test_the_hand_command_uses_the_template_and_a_label(self):
         """After the template exists, `pcman import` without --template would make a second item."""
@@ -408,18 +504,14 @@ class NotVerifiedTests(unittest.TestCase):
         self.assertEqual(len(first_imports), 1)
         self.assertLess(first_imports[0].start(), text.index("## b."))
 
-    def test_the_override_lines_that_allow_an_unverified_run_are_two_and_marked(self):
+    def test_the_refusal_without_the_signature_step_is_quoted_as_the_importer_gives_it(self):
         text = read(README)
-        self.assertIn("Add :Input:pcman_dry_run bool false", text)
-        self.assertIn("Add :Input:pcman_allow_unverified bool true", text)
-        self.assertIn("Both lines are needed", text)
-        self.assertIn("The download was not verified: no step of the recipe set checksum_verified", text)
-        # the real text of the refusal, as the shared importer gives it
+        self.assertIn("**Without the signature step** (a copy of the recipe that lacks it) a real run is refused", text)
         import PcmanImporter
         refusal = "The download was not verified: %s. Nothing was published." % PcmanImporter.UNVERIFIED_REASON
-        self.assertIn(refusal, re.sub(r"\s+", " ", text))
-        self.assertIn("published, NOT verified", text)
-        self.assertIn("published WITHOUT a verified download", text)
+        self.assertIn(refusal, flat(text))
+        self.assertIn("Add :Input:pcman_dry_run bool false", text)
+        self.assertIn("Add :Input:cimian_dry_run bool false", text)
 
 
 class ProcessorTests(unittest.TestCase):
@@ -668,7 +760,7 @@ class ReadmeTests(unittest.TestCase):
                        "the version in the address, `2026.2.1`, is its first three parts (one release was compared)"):
             self.assertIn(needle, verified)
         for needle in ("that the next release keeps that relation between the address and the file",
-                       "that the signature of the file is valid (nothing checks it)",
+                       "that the signature step accepts the file under AutoPkg (it has not run there)",
                        "the host and the lifetime of the signed address",
                        "that another product, language or package type than the defaults has the same layout",
                        "the silent switch on a PC, the install path and an install check", "any install on a PC"):
@@ -796,7 +888,20 @@ class ChainTests(_pcman_support.ToolTestCase):
         self.assertEqual(env["foxit_address_version"], ADDRESS_VERSION)
         self.assertEqual(env["version"], "2026.3.0.1")
 
-    def test_a_real_run_of_the_chain_is_refused_because_nothing_verified_the_file(self):
+    def signed(self, path):
+        """What the signature step leaves in the run for this file."""
+        return {"signature_verified": True, "signature_sha256": _win_support.sha256_hex(path)}
+
+    def test_a_real_run_with_the_signature_steps_output_publishes_as_verified(self):
+        env = self.steps_run(self.downloaded_file())
+        self.behave(result=_pcman_support.result_file_content(name="foxitreader", version=LABEL))
+        run = self.importer_env(env, pcman_dry_run=False, **self.signed(env["pathname"]))
+        processor, _ = _win_support.run_processor(_pcman_support.importer.PcmanImporter, run)
+        self.assertEqual(processor.env["pcman_importer_summary_result"]["data"]["result"], "published")
+        argv = self.record()["argv"]
+        self.assertEqual(argv[argv.index("--version") + 1], LABEL)
+
+    def test_a_real_run_of_the_chain_without_the_signature_step_is_refused(self):
         env = self.steps_run(self.downloaded_file())
         run = self.importer_env(env, pcman_dry_run=False)
         self.assertNotIn("checksum_verified", run)
@@ -877,13 +982,12 @@ class RealRunReadmeTests(unittest.TestCase):
 
 
 class FlagNameTests(unittest.TestCase):
-    """The cimian recipe's flag for an unverified download is `cimian_allow_unverified`; `pcman_allow_unverified` is the package tool's."""
+    """The download recipe no longer speaks of an allowance; each child names the flag of its own importer (see SignatureTests)."""
 
-    def test_the_download_description_names_the_flag_of_each_recipe_correctly(self):
+    def test_the_download_description_names_no_allowance_as_a_way_to_publish(self):
         text = re.sub(r"\s+", " ", load(DOWNLOAD)["Description"])
-        self.assertIn("refuses a real run of the cimian recipe unless the override sets cimian_allow_unverified to true "
-                      "(pcman_allow_unverified for the package tool's recipe)", text)
-        self.assertNotIn("of the cimian recipe unless the override sets pcman_allow_unverified", text)
+        self.assertNotIn("cimian_allow_unverified", text)
+        self.assertNotIn("pcman_allow_unverified", text)
 
 
 class CimianVersionArgumentTextTests(unittest.TestCase):
@@ -1008,14 +1112,12 @@ class CimianRecipeTests(unittest.TestCase):
                           "cimian_allow_product_change to true", description)
         self.assertNotIn("warns when an MSI", description)
 
-    def test_the_description_of_an_unverified_download_says_so_first(self):
+    def test_the_description_says_how_the_download_is_verified_first(self):
         description = load(CIMIAN)["Description"]
-        if True:
-            self.assertTrue(description.startswith("This import is NOT verified yet:"))
-            self.assertIn("cimian_allow_unverified", description)
-            self.assertIn("published, NOT verified", description)
-        else:
-            self.assertNotIn("NOT verified yet", description)
+        self.assertTrue(description.startswith("This import is verified by the signature step of the download recipe"))
+        self.assertIn("cimian_allow_unverified", description)
+        self.assertIn("published, NOT verified", description)
+        self.assertNotIn("NOT verified yet", description)
 
     def test_the_cimian_recipe_names_only_the_shared_importer_and_it_is_in_the_shared_folder(self):
         for step in load(CIMIAN)["Process"]:
@@ -1136,16 +1238,13 @@ class CimianReadmeTests(unittest.TestCase):
         self.assertIsNone(re.search(r"(?i)\b[0-9a-f]{64}\b", self.generic))
         self.assertNotIn("Published foxitreader", self.generic)
 
-    def test_an_unverified_download_is_said_not_yet_in_the_generic_way(self):
-        if True:
-            self.assertIn("**The download of this program is NOT verified**", self.generic)
-            self.assertIn("### 4. Switch a real run on (NOT YET: see the status line)", self.generic)
-            self.assertIn("Add :Input:cimian_allow_unverified bool true", self.generic)
-            self.assertIn("**Not yet.**", self.generic)
-            self.assertLess(self.generic.index("Add :Input:cimian_dry_run bool false"), self.generic.index("Add :Input:cimian_allow_unverified bool true"))
-        else:
-            self.assertNotIn("cimian_allow_unverified bool true", self.generic)
-            self.assertNotIn("NOT verified", self.generic)
+    def test_the_generic_way_says_that_the_signature_verifies_and_needs_the_tool(self):
+        self.assertIn("**The download of this program is verified by its signature**", self.generic)
+        self.assertIn("**`osslsigncode` on the build machine**", self.generic)
+        self.assertIn("### 4. Switch a real run on\n", self.generic)
+        self.assertNotIn("NOT YET", self.generic)
+        self.assertNotIn("Add :Input:cimian_allow_unverified", self.generic)
+        self.assertNotIn("NOT verified", self.generic)
 
     def test_the_package_tools_way_says_the_tool_is_not_in_this_repository(self):
         self.assertIn("**not part of this repository**", self.tool)
@@ -1188,6 +1287,14 @@ class CimianChainTests(_win_support.RepoTestCase):
 
     def installer(self):
         return self.exe if "exe" == "exe" else self.msi
+
+    @_win_support.needs_yaml
+    def test_a_real_run_with_the_signature_steps_output_publishes_as_verified(self):
+        installer = self.installer()
+        processor, messages = self.run_chain(
+            installer, signature_verified=True, signature_sha256=_win_support.sha256_hex(installer))
+        self.assertEqual(processor.env["cimian_importer_summary_result"]["data"]["result"], "published")
+        self.assertFalse([m for m in messages if "NOT verified" in m or "WITHOUT a verified" in m])
 
     @_win_support.needs_yaml
     def test_the_chain_publishes_into_an_empty_repository_as_the_recipes_inputs_say(self):

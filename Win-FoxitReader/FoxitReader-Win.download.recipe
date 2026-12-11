@@ -3,7 +3,7 @@
 <plist version="1.0">
     <dict>
         <key>Description</key>
-        <string>This download is NOT verified yet: Foxit publishes no hash for the file, and the shared signature check (AuthenticodeVerifier) is not part of this recipe, so nothing proves that the file is what Foxit published. The shared importer therefore refuses a real run of the cimian recipe unless the override sets cimian_allow_unverified to true (pcman_allow_unverified for the package tool's recipe). Downloads the current Foxit PDF Reader for Windows (the multi-language EXE installer, 64-bit). The address is found by FoxitInfoProvider (in this folder), which reads the Location header of the first two answers of Foxit's download address and follows no redirect; the third answer, a signed short-lived address, is followed by the downloader. The file is stored under a name made of the release folder's version. The version label is then read from the file itself by the shared WindowsExeVersion step; the version in the address is shown beside it (on 2026-10-02 the file's own version was 2026.2.1.39815 and the address's was 2026.2.1, its first three parts; that the next release keeps this is NOT established). The recipe never stops on an unchanged download, so a failed import is tried again at the next run. The three answers were read from Foxit's servers on 2026-10-02 and the recipe was NOT run with AutoPkg.</string>
+        <string>This download is verified by the Authenticode signature of the vendor's installer, not by a hash: Foxit publishes no hash for the file. Downloads the current Foxit PDF Reader for Windows (the multi-language EXE installer, 64-bit). The address is found by FoxitInfoProvider (in this folder), which reads the Location header of the first two answers of Foxit's download address and follows no redirect; the third answer, a signed short-lived address, is followed by the downloader. The file is stored under a name made of the release folder's version. The version label is then read from the file itself by the shared WindowsExeVersion step; the version in the address is shown beside it (on 2026-10-02 the file's own version was 2026.2.1.39815 and the address's was 2026.2.1, its first three parts; that the next release keeps this is NOT established). The recipe never stops on an unchanged download, so a failed import is tried again at the next run. Signature check: after EndOfCheckPhase, before the version is read, the shared processor AuthenticodeVerifier checks with osslsigncode that the installer is the bytes that were signed (Authenticode leaves out the checksum field and the certificate table; the processor checks that the table holds one entry with the signature and its zero padding and ends the file; the certificates inside the signature are not covered by it and can hold other bytes), that the certificate that signed it is the vendor's (CN and O FOXIT SOFTWARE INC. in capitals with the final full stop, L Fremont, ST California, C US, and no OU), that its chain and the chain of its timestamp end in the pinned root digicert-trusted-root-g4, that the signature has a verified timestamp, and that the CRLs of the signing and the timestamp certificate could be read and do not list them; it sets signature_verified and signature_sha256 (the installer's hash), which both importers accept for the file they import. The check does not prove that a release that Foxit itself signed is harmless, only the signing certificate's CRL is read (over HTTP), not the intermediate's, and a new place or name in the vendor's next certificate stops the run until a person updates the recipe. The step needs osslsigncode and HTTP access to the CRL addresses; without them every run stops, also a dry run. The signature step was added on 2026-12-10 and has not run under AutoPkg yet. The three answers were read from Foxit's servers on 2026-10-02 and the recipe was NOT run with AutoPkg.</string>
         <key>Identifier</key>
         <string>com.github.serrc-techops.download.FoxitReader-Win</string>
         <key>Input</key>
@@ -46,6 +46,41 @@
             <dict>
                 <key>Processor</key>
                 <string>EndOfCheckPhase</string>
+            </dict>
+            <dict>
+                <key>Processor</key>
+                <string>com.github.serrc-techops.SharedProcessors/AuthenticodeVerifier</string>
+                <key>Arguments</key>
+                <dict>
+                    <key>pathname</key>
+                    <string>%pathname%</string>
+                    <key>expected_signer</key>
+                    <dict>
+                        <key>CN</key>
+                        <string>FOXIT SOFTWARE INC.</string>
+                        <key>O</key>
+                        <string>FOXIT SOFTWARE INC.</string>
+                        <key>L</key>
+                        <string>Fremont</string>
+                        <key>ST</key>
+                        <string>California</string>
+                        <key>C</key>
+                        <string>US</string>
+                    </dict>
+                    <key>code_signing_roots</key>
+                    <array>
+                        <string>digicert-trusted-root-g4</string>
+                    </array>
+                    <key>timestamp_roots</key>
+                    <array>
+                        <string>digicert-trusted-root-g4</string>
+                    </array>
+                    <key>digest_algorithms</key>
+                    <array>
+                        <string>sha1</string>
+                        <string>sha256</string>
+                    </array>
+                </dict>
             </dict>
             <dict>
                 <key>Processor</key>

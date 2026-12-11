@@ -2,12 +2,12 @@
 
 A Windows recipe pair: Foxit PDF Reader, the 64-bit multi-language `.exe` installer, with the version label read from the file.
 
-**Status. Run on 2026-10-04 under AutoPkg 2.9.0, as follows. The first import (the command of step a.3 below, run with `--no-prompt` and `--build`) made the template `foxitreader` (an EXE item, label `2026.2.1.39815`, architectures `x64`) in the package tool's repository, in the catalog `Production`. The first import went beside the Chocolatey item `foxitreader` (version 1.0) without any option of the tool; the Chocolatey item file and its `foxitreader-1.0` pkginfo remain until a person removes them by hand, and `pcman validate` warns that the item has two versions until then. The override of `FoxitReader.pcman` (`make-override` with `--override-dir`, `ParentRecipe` right, `verify-trust-info` OK, `pcman_dry_run` false) then ran for real: the address, the download and the label step went through, and the importer REFUSED the run with `The download was not verified: no step of the recipe set checksum_verified together with the checksum_sha256 of this file. Nothing was published. ...` (exit 70), which is what an unverified download must get; `pcman_allow_unverified` was not set. The override downloaded the file again about ten minutes after the first import, and its hash was the imported file's. The hand-import form `pcman import <file> --template foxitreader --version <the label> --no-prompt --if-new --dry-run` printed `Nothing new: foxitreader <label> exists already ...` with exit 3. `pcman catalogs` ran once for all the new items together (2026-10-04): the tool's configured command ran `makecatalogs` on the repository's server, with exit 0, and wrote the catalogs `All` and `Production`, 106 items each. The file is a WiX Burn bundle (it has a `.wixburn` section), and the silent switch `/quiet /norestart` was used on 2026-10-04: the operator took it from Foxit's page on command-line installation for EXE installers; it was NOT tested on a PC. No `--install-path` was given (it must be read on a PC after an install), so the template has NO install check until a person adds one; the client then relies on the ManagedInstalls registry. Still NOT established after those runs: that the switch installs silently on a PC; an install check; any install. Some facts of the source were fetched by the writer on 2026-10-02, before those runs. The download is NOT verified: Foxit publishes no hash for the file, and the shared signature check (`AuthenticodeVerifier`) is not part of this recipe. Because of this the shared importer REFUSES a real run of this recipe (nothing is published) unless the override sets `pcman_allow_unverified` to true. Do not set it before a signature check is part of this recipe. Until then run the dry run only, and import by hand after a person has checked the file: `pcman import <file> --template foxitreader --version <the label>` (an EXE needs `--version`). Read from Foxit's servers on 2026-10-02, with no browser identity: (1) `https://www.foxit.com/downloads/latest.html?product=Foxit-Reader&platform=Windows&version=&package_type=exe&language=L10N` answered 301 to `https://www.foxit.com/downloads/latest/?product=...` (the same query); (2) that address answered 307 to `https://cdn01.foxitsoftware.com/product/reader/desktop/win/2026.2.1/FoxitPDFReader202621_L10N_Setup_Prom_x64.exe`; (3) that address answered 302 to a signed, short-lived address on a cloud storage host. Verified on the same day: the file at that address, downloaded through its signed redirect (291221048 bytes), was read with the shared `WindowsExeVersion`: `ProductVersion` `2026.2.1.39815`, `FileVersion` the same, the numbers of the fixed file information the same, `ProductName` `Foxit PDF Reader`. So the label that the recipe passes is `2026.2.1.39815`, and the version in the address, `2026.2.1`, is its first three parts (one release was compared). NOT established: that the next release keeps that relation between the address and the file; that the signature of the file is valid (nothing checks it); the host and the lifetime of the signed address (the processor never reads that answer: the downloader follows it); that another product, language or package type than the defaults has the same layout (only the defaults were read); the silent switch on a PC, the install path and an install check (the switch was used on 2026-10-04 and not tested; no install path was given); any install on a PC. The tests use answers that the writer wrote by hand after the real addresses of 2026-10-02, so they prove what the code does with answers of that form and nothing about Foxit today. The first install on a test PC is the check of what is NOT established. When a run fails, STOP: nothing was written (a run that fails before the import writes nothing). Read Foxit's real addresses with a header request or in a browser, correct the processor or the recipe, and only then look at the trust information. Never accept new trust information first to make a failure go away.**
+**Status. Run on 2026-10-04 under AutoPkg 2.9.0, as follows. The first import (the command of step a.3 below, run with `--no-prompt` and `--build`) made the template `foxitreader` (an EXE item, label `2026.2.1.39815`, architectures `x64`) in the package tool's repository, in the catalog `Production`. The first import went beside the Chocolatey item `foxitreader` (version 1.0) without any option of the tool; the Chocolatey item file and its `foxitreader-1.0` pkginfo remain until a person removes them by hand, and `pcman validate` warns that the item has two versions until then. The override of `FoxitReader.pcman` (`make-override` with `--override-dir`, `ParentRecipe` right, `verify-trust-info` OK, `pcman_dry_run` false) then ran for real: the address, the download and the label step went through, and the importer REFUSED the run with `The download was not verified: no step of the recipe set checksum_verified together with the checksum_sha256 of this file. Nothing was published. ...` (exit 70), which is what an unverified download must get; `pcman_allow_unverified` was not set. The override downloaded the file again about ten minutes after the first import, and its hash was the imported file's. The hand-import form `pcman import <file> --template foxitreader --version <the label> --no-prompt --if-new --dry-run` printed `Nothing new: foxitreader <label> exists already ...` with exit 3. `pcman catalogs` ran once for all the new items together (2026-10-04): the tool's configured command ran `makecatalogs` on the repository's server, with exit 0, and wrote the catalogs `All` and `Production`, 106 items each. The file is a WiX Burn bundle (it has a `.wixburn` section), and the silent switch `/quiet /norestart` was used on 2026-10-04: the operator took it from Foxit's page on command-line installation for EXE installers; it was NOT tested on a PC. No `--install-path` was given (it must be read on a PC after an install), so the template has NO install check until a person adds one; the client then relies on the ManagedInstalls registry. Still NOT established after those runs: that the switch installs silently on a PC; an install check; any install. Some facts of the source were fetched by the writer on 2026-10-02, before those runs. The download is verified by its signature, not by a hash (Foxit publishes none): the step `AuthenticodeVerifier` checks that the EXE carries a valid, timestamped Authenticode signature of FOXIT SOFTWARE INC. (see "What protects, and what does not"), and the importers then accept a real run. The signature step was added on 2026-12-10 and has not run under AutoPkg yet. The refused run above was made before the step existed. Read on 2026-12-10 with `osslsigncode` 2.x from the file that the recipe downloaded that day (`FoxitPDFReader-2026.2.2-L10N-x64.exe`, 291885704 bytes): the signature is timestamped 2026-11-21 20:50:45 GMT; the certificate that signed has the subject `CN=FOXIT SOFTWARE INC.`, `O=FOXIT SOFTWARE INC.`, `L=Fremont`, `ST=California`, `C=US`, and no `OU`, and was issued by `DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1`; its chain ends in `DigiCert Trusted Root G4`, and the timestamp's (`DigiCert SHA256 RSA4096 Timestamp Responder 2026 1`, under `DigiCert Trusted G4 TimeStamping RSA4096 SHA256 2025 CA1`) in the same root. Without that step (a copy of the recipe that lacks it) the shared importer REFUSES a real run, as it did on 2026-10-04. Read from Foxit's servers on 2026-10-02, with no browser identity: (1) `https://www.foxit.com/downloads/latest.html?product=Foxit-Reader&platform=Windows&version=&package_type=exe&language=L10N` answered 301 to `https://www.foxit.com/downloads/latest/?product=...` (the same query); (2) that address answered 307 to `https://cdn01.foxitsoftware.com/product/reader/desktop/win/2026.2.1/FoxitPDFReader202621_L10N_Setup_Prom_x64.exe`; (3) that address answered 302 to a signed, short-lived address on a cloud storage host. Verified on the same day: the file at that address, downloaded through its signed redirect (291221048 bytes), was read with the shared `WindowsExeVersion`: `ProductVersion` `2026.2.1.39815`, `FileVersion` the same, the numbers of the fixed file information the same, `ProductName` `Foxit PDF Reader`. So the label that the recipe passes is `2026.2.1.39815`, and the version in the address, `2026.2.1`, is its first three parts (one release was compared). NOT established: that the next release keeps that relation between the address and the file; that the signature step accepts the file under AutoPkg (it has not run there); the host and the lifetime of the signed address (the processor never reads that answer: the downloader follows it); that another product, language or package type than the defaults has the same layout (only the defaults were read); the silent switch on a PC, the install path and an install check (the switch was used on 2026-10-04 and not tested; no install path was given); any install on a PC. The tests use answers that the writer wrote by hand after the real addresses of 2026-10-02, so they prove what the code does with answers of that form and nothing about Foxit today. The first install on a test PC is the check of what is NOT established. When a run fails, STOP: nothing was written (a run that fails before the import writes nothing). Read Foxit's real addresses with a header request or in a browser, correct the processor or the recipe, and only then look at the trust information. Never accept new trust information first to make a failure go away.**
 
 
 | Recipe | Identifier | What it does |
 | --- | --- | --- |
-| `FoxitReader-Win.download.recipe` | `com.github.serrc-techops.download.FoxitReader-Win` | Finds the address of the current installer with `FoxitInfoProvider`, downloads it under a name made of the release folder's version, and reads the file's own version with the shared `WindowsExeVersion`. It has no hard check |
+| `FoxitReader-Win.download.recipe` | `com.github.serrc-techops.download.FoxitReader-Win` | Finds the address of the current installer with `FoxitInfoProvider`, downloads it under a name made of the release folder's version, checks its signature with the shared `AuthenticodeVerifier`, and reads the file's own version with the shared `WindowsExeVersion` |
 | `FoxitReader.cimian.recipe` | `com.github.serrc-techops.cimian.FoxitReader` | Parent: the download recipe. Hands the file to `CimianImporter` with the file's own version as the label, which publishes it as a new version of the item into any Cimian repository (a copy of the repository's newest pkginfo of the item, with what belongs to the installer file replaced), or says that nothing is new |
 | `FoxitReader.pcman.recipe` | `com.github.serrc-techops.pcman.FoxitReader` | Parent: the download recipe. Hands the file to the package tool (`pcman`) with the file's own version as the label, which publishes it as a new version of the template item, or says that nothing is new |
 
@@ -47,10 +47,50 @@ Below, `pcman` stands for
 
 ## What protects, and what does not
 
-Nothing proves that the downloaded file is what Foxit published: there is no vendor
-hash, and the shared signature check (`AuthenticodeVerifier`) is not part of this recipe. The shared importer knows this: no step of
-the recipe sets `checksum_verified` with the hash of the file, so a real run is refused
-before the package tool starts. The checks that remain do not replace a verification.
+Foxit publishes no hash for the file. **The download is verified by its signature.** Right
+after `EndOfCheckPhase` the shared step `AuthenticodeVerifier` (see `../Win-SharedProcessors/README.md`)
+checks the downloaded EXE with `osslsigncode`, and stops the run unless all of this holds:
+
+- the signature covers the file: every byte except the checksum field of the header, the certificate
+  table's entry in the header and the certificate table, which must hold one entry with the signature
+  and its zero padding and end the file. The certificates inside the signature are not covered by it
+  and can hold other bytes (see "Nothing outside it, for a PE file" in the shared README);
+- the certificate that signed has exactly the subject `CN=FOXIT SOFTWARE INC.`, `O=FOXIT SOFTWARE INC.`
+  (capitals, with the final full stop), `L=Fremont`, `ST=California`, `C=US`, and no `OU` (compared field by
+  field, exactly; the certificate's other fields are not compared). When Foxit's next certificate names
+  another place or spells the name otherwise, the step stops the run until a person has looked and changed
+  the recipe: that is intended;
+- its chain, and the chain of its timestamp, end in the pinned root `digicert-trusted-root-g4` (DigiCert
+  Trusted Root G4);
+- the digest is SHA-1 or SHA-256. Foxit signs this EXE twice with the same certificate, once with SHA-1 and
+  once, nested in the first, with SHA-256 (read on 2026-12-10), and the step checks both signatures, so the
+  recipe allows `sha1` and `sha256` by name (`digest_algorithms`); the step allows only SHA-256 otherwise.
+  The second signature is an unsigned part of the first, so a file from which it was taken away still
+  passes, on SHA-1 alone, as it does on Windows. That is tolerated here because the attacker that this step
+  guards against does not hold Foxit's key: making a second file with the SHA-1 of a file that Foxit signed
+  is not feasible, and a collision needs Foxit to sign content that the attacker prepared. The recipe should
+  drop `sha1` when Foxit does;
+- the signature has a timestamp that the tool verified, and the CRL of the signing certificate and of
+  the timestamp's certificate could be read and does not list them.
+
+The step outputs `signature_verified` and `signature_sha256` (the hash of the EXE), and both importers
+accept a real run only when that hash is the hash of the file they import. The step runs before
+`WindowsExeVersion`, so the label is read from a file whose signature was checked. Read on 2026-12-10 with
+`osslsigncode` 2.x from the file of that day: the signing time, the subject and the two chains are in the status
+line. That is a reading of the file with the tool, not a run of the step.
+
+**What the signature does not prove.** That the release is harmless: a bad release that Foxit itself signed
+passes. That Foxit's key was not stolen before the certificate was revoked. That a certificate revoked
+within the last CRL period is caught (the CRL comes over HTTP, and an older one that is still valid can be
+handed over). The revocation of the intermediate certificate (only the signing certificate's CRL is read).
+That it is the newest release: the step passes any file that Foxit signed, also an older release served again
+at the address, and what the importers do with it is their rule, not the signature's (`CimianImporter` publishes
+an older version as one more version of the item; what the package tool does with one was NOT established).
+That the product is the same: the signature names the publisher, not the program. **The step needs
+`osslsigncode`** (`brew install osslsigncode`) and HTTP access to the CRL addresses in the certificates
+(DigiCert's); without either it stops the run, also a dry run.
+
+The checks below remain beside the signature.
 
 - **The address.** The processor accepts only an address of exactly one form on one
   fixed host (`cdn01.foxitsoftware.com`), reached through two answers of `www.foxit.com`.
@@ -66,7 +106,7 @@ before the package tool starts. The checks that remain do not replace a verifica
   nothing about where the file came from. That the next release keeps the relation is NOT
   established: the first dry run prints both, and a person compares them.
 
-An installer of another content under the same address would pass all of these.
+Without the signature step, an installer of another content under the same address would pass all of these.
 
 ## The label is the installer's version, and nothing compares it with the product's
 
@@ -103,7 +143,7 @@ An override that was made from this recipe before the recipes were separated fro
 
 **Line numbers.** A file and a line of the Cimian client that this section names (for example `InstallerService.cs:936`) are from `windowsadmins/cimian` at commit `e10498b`, read on 2026-10-04 and not checked against a later version.
 
-**The download of this program is NOT verified** (see the status line above, which speaks of `pcman_allow_unverified` for the package tool's way). For this way the same rule holds with the input `cimian_allow_unverified`: `CimianImporter` REFUSES a real run of a download that no step verified (nothing is published) unless the override sets `cimian_allow_unverified` to true. Do not set it before a verification step exists. A dry run is allowed, and prints a `WARNING: the download was NOT verified` line.
+**The download of this program is verified by its signature** (see "What protects, and what does not"). `CimianImporter` accepts a real run because the step `AuthenticodeVerifier` set `signature_verified` with the hash of the EXE. Without that step it REFUSES a real run (nothing is published) unless the override sets `cimian_allow_unverified` to true.
 
 ### 1. What must exist first
 
@@ -125,6 +165,8 @@ An override that was made from this recipe before the recipes were separated fro
 4. **The item.** The item's name is the recipe's input `CIMIAN_NAME`, `foxitreader`. If the repository has an item of that name, its newest pkginfo (by the client's order of versions) is the template: nothing is to be made, and its catalogs, arguments, scripts and checks are carried into the new version. The recipe's `pkginfo` does not change a template: a key that the template lacks is added, a key that the template has with another value keeps the template's, and a NOTE names each (the display name of the recipe does not rename an item that has another). `cimian_pkginfo_wins` set to true in the override lets the recipe's `pkginfo` win instead, for example `pkginfo: {catalogs: [Testing]}` to put new versions into another catalog first. If it has no item of that name, the first real run builds a pkginfo from the recipe's `pkginfo` (the display name and the developer) and the inputs, in the catalog `Development`; that pkginfo is then the template of every later version. If the repository has pkginfo files of the item for several architectures, the run stops until the override gives `cimian_architecture` (for example `x64`).
 
    **What a person completes by hand for an `.exe`, in the override's `pkginfo`:** the silent arguments (`installer: {args: [...]}`; `args` is the key the client reads, `UpdateModels.cs:772-773`) and an install check (`installs`, or `check`), because without a check the client treats the item as not installed unless the ManagedInstalls registry has a trace of it (`StatusService.cs:194-219` and `:268-298`). The recipe's `pkginfo` does NOT give the silent arguments: this folder's README does not establish them (the first step of the package tool's way below marks what is only the writer's knowledge or was not read), so they are left for a person who has read them in the vendor's documentation and tried them on a test PC. The run says in a WARNING that the pkginfo has no install check.
+
+5. **`osslsigncode` on the build machine** (`brew install osslsigncode`): the step `AuthenticodeVerifier` checks the signature with it, and looks for it only in `/opt/homebrew/bin` and `/usr/local/bin` (not on the `PATH`; no input names another program). Without it every run stops, also a dry run.
 
 ### 2. Make the override INTO THE WINDOWS OVERRIDES FOLDER
 
@@ -157,7 +199,7 @@ followed by the NOTE and WARNING lines about what is carried from the template, 
 
 If the run stops before this, with an error from the download recipe's steps, nothing was written: read the error, and correct the recipe, never the trust information first.
 
-### 4. Switch a real run on (NOT YET: see the status line)
+### 4. Switch a real run on
 
     /usr/libexec/PlistBuddy -c 'Add :Input:cimian_dry_run bool false' \
         <the Windows overrides folder>/FoxitReader.cimian.recipe
@@ -165,12 +207,7 @@ If the run stops before this, with an error from the download recipe's steps, no
 
 The trust check still reports OK: a change of the `Input` does not break trust. Do not use `-k cimian_dry_run=false` instead: on the command line it applies to every recipe of that run.
 
-**Not yet.** This download has no verification step, so `CimianImporter` refuses the real run below until the override also sets `cimian_allow_unverified` to true, which a person decides only after the file was checked by hand, and which is then written in the override's `Input`, never in the recipe:
-
-    /usr/libexec/PlistBuddy -c 'Add :Input:cimian_allow_unverified bool true' \
-        <the Windows overrides folder>/FoxitReader.cimian.recipe
-
-With it the run prints `WARNING: published WITHOUT a verified download` and the report row says `published, NOT verified`.
+That one line is enough: the signature step verifies the download.
 
 ### 5. The real run, the catalogs, the second run
 
@@ -255,6 +292,8 @@ This way needs the owner's package tool, `pcman`, which is **not part of this re
    at Foxit, the first run says "Nothing new" (see step c). To see a dry run that would
    publish, make the template from an older release.**
 
+4. **`osslsigncode` on the build machine** (`brew install osslsigncode`), as step 5 of "With any Cimian repository" says: the signature step of the download recipe needs it, and without it every run stops, also a dry run.
+
 ## b. Make the override INTO THE WINDOWS OVERRIDES FOLDER
 
 First check that no other recipe has the same name. AutoPkg takes the first match
@@ -298,10 +337,9 @@ the current version is not yet in the repository:
     FoxitPDFReader-2026.2.1-L10N-x64.exe: ProductVersion '...', product version numbers ..., file version '...', file version numbers ...
     version is ..., taken from the ProductVersion string
     WARNING: DRY RUN. Nothing was written, because pcman_dry_run is on. ...
-    WARNING: the download was NOT verified: no step of the recipe set checksum_verified together with the checksum_sha256 of this file, or signature_verified together with the signature_sha256 of this file. ...
     Dry run: the package tool wrote nothing (pcman_dry_run is on):
     Name         Version  Catalogs    Result
-    foxitreader  <label>  Production  dry run, nothing written, NOT verified
+    foxitreader  <label>  Production  dry run, nothing written
 
 **Read the two versions.** The first line gives the version of the release folder in
 Foxit's address. The line `version is ...` gives the label that the file itself shows,
@@ -319,36 +357,32 @@ nothing. If the line says that an address answered with something that is not a 
 or leads to another host, stop and tell the owner: the recipe never reads an address from
 another host than Foxit's two fixed ones.
 
-## d. Switch a real run on (NOT YET: see the status line)
+## d. Switch a real run on
 
-A real run of this recipe is refused. `pcman_dry_run` set to false is not enough:
+The signature step verifies the download, so one line in the override is enough:
+
+    /usr/libexec/PlistBuddy -c 'Add :Input:pcman_dry_run bool false' \
+        <the Windows overrides folder>/FoxitReader.pcman.recipe
+    autopkg verify-trust-info --override-dir=<the Windows overrides folder> <the Windows overrides folder>/FoxitReader.pcman.recipe
+
+A change of the `Input` does not break trust (found with 7-Zip). Do not use `-k`
+instead: on the command line it applies to every recipe of that run.
+
+**Without the signature step** (a copy of the recipe that lacks it) a real run is refused,
+because no step verified the file:
 
     The download was not verified: no step of the recipe set checksum_verified together
     with the checksum_sha256 of this file, or signature_verified together with the
     signature_sha256 of this file. Nothing was published. Publish by hand after checking
     the file, or set pcman_allow_unverified to true in the override.
 
-**The right way for now: import by hand.** A person checks the file first. The command
-is the same for every new version. It uses the template, so it makes no second item:
+Then a person checks the file and imports by hand. The command is the same for every new
+version. It uses the template, so it makes no second item:
 
     pcman import <the file> --template foxitreader --version <the label>
 
 The label is the one that `WindowsExeVersion` showed in the dry run. Then `pcman
 catalogs` (step e.3).
-
-**Only after the signature check exists, or when a person has decided to accept an
-unverified download:** the override allows it. Both lines are needed.
-
-    /usr/libexec/PlistBuddy -c 'Add :Input:pcman_dry_run bool false' \
-        <the Windows overrides folder>/FoxitReader.pcman.recipe
-    /usr/libexec/PlistBuddy -c 'Add :Input:pcman_allow_unverified bool true' \
-        <the Windows overrides folder>/FoxitReader.pcman.recipe
-    autopkg verify-trust-info --override-dir=<the Windows overrides folder> <the Windows overrides folder>/FoxitReader.pcman.recipe
-
-A change of the `Input` does not break trust (found with 7-Zip). Do not use `-k`
-instead: on the command line it applies to every recipe of that run. A run then prints
-`WARNING: published WITHOUT a verified download ...` at any verbosity, and the report's
-row says `published, NOT verified`.
 
 ## e. The real run, the catalogs, the second run
 
@@ -356,12 +390,11 @@ row says `published, NOT verified`.
 
        autopkg run --override-dir=<the Windows overrides folder> <the Windows overrides folder>/FoxitReader.pcman.recipe
 
-   Only after both lines of step d. Expected (not run): `Published foxitreader ...`,
-   the warning `published WITHOUT a verified download`, and the table
+   Only after the line of step d. Expected (not run): `Published foxitreader ...`, and the table
 
        The following versions were published by the package tool:
        Name         Version  Catalogs    Result
-       foxitreader  <label>  Production  published, NOT verified
+       foxitreader  <label>  Production  published
 
    The repository then has the installer under `pkgs/` and its pkginfo under
    `pkgsinfo/`. The item file of the template is not changed.
@@ -428,8 +461,10 @@ They check that the processor handles every kind of answer (the addresses in `te
 written by hand after the real answers of 2026-10-02, not saved from the real server),
 that both recipes are property lists, that every argument is an input that the processors
 declare, that the version step comes after the end of the check phase and the cimian
-recipe passes its label as `version` and the pcman recipe as `pcman_version`, that the descriptions and the top of this
-README say that the download is not verified and that a real run is refused, that this
+recipe passes its label as `version` and the pcman recipe as `pcman_version`, that the download recipe's signature step
+is there after the end of the check phase with Foxit's signer fields and the pinned root, that no recipe sets a verified flag or
+an allowance itself, that the descriptions and the top of this README say what the signature proves and that the step is
+untried under AutoPkg, that this
 README states no hash and has no `make-override` without `--override-dir` and runs no
 recipe by its identifier, that it says what was NOT done, and that nothing site-specific is
 in the folder.
