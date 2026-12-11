@@ -4,6 +4,7 @@ the PC runs are plain functions, and a build is run with those two replaced.
 """
 import os
 import plistlib
+import re
 import sys
 import tempfile
 import unittest
@@ -323,18 +324,37 @@ class RecipeTests(unittest.TestCase):
         self.assertEqual(step["Processor"], "Microsoft365AppsPackager")
         declared = packager.Microsoft365AppsPackager.input_variables
         self.assertEqual(set(step["Arguments"]) | {"sevenzip_path"}, set(declared))
-        self.assertIs(recipe["Input"]["OFFICE_INCLUDE_ARM64X"], False)
+        self.assertEqual(recipe["Input"]["OFFICE_INCLUDE_ARM64X"], "false")
         self.assertEqual(recipe["Input"]["OFFICE_KEEP_IF_INSTALLED"], "Outlook")
         for value in step["Arguments"].values():
             self.assertIn(value.strip("%"), recipe["Input"])
         self.assertEqual(len(recipe["Input"]["SFX_SDK_SHA256"]), 64)
         self.assertTrue(recipe["Input"]["SFX_SDK_URL"].startswith("https://"))
-        self.assertIs(recipe["Input"]["OFFICE_UPDATES_ENABLED"], False)
+        self.assertEqual(recipe["Input"]["OFFICE_UPDATES_ENABLED"], "false")
         # Outlook is the classic program only; the new Outlook and the new Teams have IDs of their own
         excluded = recipe["Input"]["OFFICE_EXCLUDE_APPS"].split()
         for app in ("Outlook", "OutlookForWindows", "Teams"):
             self.assertIn(app, excluded)
-        self.assertIs(recipe["Input"]["OFFICE_FORCE_APP_SHUTDOWN"], False)
+        self.assertEqual(recipe["Input"]["OFFICE_FORCE_APP_SHUTDOWN"], "false")
+
+    def test_no_reference_in_a_step_names_a_boolean_input(self):
+        # AutoPkg 2.9.0 substitutes %NAME% with re.sub, which raises TypeError for a
+        # value that is not a string (a boolean written as <true/> or <false/>),
+        # even when the reference is the whole string. The processor reads
+        # "true" and "false" itself (as_bool).
+        reference = re.compile(r"%([A-Za-z_][A-Za-z_0-9]*)%")
+        for name in sorted(n for n in os.listdir(RECIPE_DIR) if n.endswith(".recipe")):
+            recipe = load(name)
+            inputs = dict(recipe.get("Input", {}))
+            if "ParentRecipe" in recipe:
+                inputs = dict(load("Microsoft365Apps-Win.download.recipe")["Input"], **inputs)
+            for step in recipe["Process"]:
+                for argument, value in step.get("Arguments", {}).items():
+                    if not isinstance(value, str):
+                        continue
+                    for key in reference.findall(value):
+                        with self.subTest(recipe=name, argument=argument, key=key):
+                            self.assertNotIsInstance(inputs.get(key, ""), (bool, int, float))
 
     def test_every_description_says_not_verified_first_and_no_recipe_claims_a_check(self):
         for name in os.listdir(RECIPE_DIR):

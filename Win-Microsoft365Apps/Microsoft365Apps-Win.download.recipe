@@ -15,23 +15,23 @@
         <key>OFFICE_EXCLUDE_APPS</key>
         <string>Access Groove Lync OneDrive OneNote Outlook OutlookForWindows Publisher Teams</string>
         <key>OFFICE_FORCE_APP_SHUTDOWN</key>
-        <false/>
+        <string>false</string>
         <key>OFFICE_INCLUDE_ARM64X</key>
-        <false/>
+        <string>false</string>
         <key>OFFICE_KEEP_IF_INSTALLED</key>
         <string>Outlook</string>
         <key>OFFICE_LANGUAGE</key>
         <string>en-us</string>
         <key>OFFICE_MIGRATE_ARCHITECTURE</key>
-        <true/>
+        <string>true</string>
         <key>OFFICE_PRODUCT_ID</key>
         <string>O365BusinessRetail</string>
         <key>OFFICE_REMOVE_MSI</key>
-        <true/>
+        <string>true</string>
         <key>OFFICE_REMOVE_OTHER_LANGUAGES</key>
-        <true/>
+        <string>true</string>
         <key>OFFICE_UPDATES_ENABLED</key>
-        <false/>
+        <string>false</string>
         <key>OFFICE_VERSION</key>
         <string></string>
         <key>SFX_SDK_SHA256</key>

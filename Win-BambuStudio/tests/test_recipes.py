@@ -30,9 +30,11 @@ import test_exe_version as exe_tests  # noqa: E402  (builds a small PE file; its
 import test_public_repository as shared_hygiene  # noqa: E402
 
 IDENTIFIER_PREFIX = "com.github.serrc-techops"
-PATTERN = r"Bambu_Studio_(?:win_public|win|public)[_-]v([0-9]+(?:\.[0-9]+)+)-[0-9]+\.exe$"
+PATTERN = r"Bambu_Studio_(?:(?:win_public|win|public)[_-])?v([0-9]+(?:\.[0-9]+)+)-[0-9]+\.exe$"
 # The pattern of the first run with AutoPkg 2.9.0 (2026-10-04): one spelling of the name, and no group.
 OLD_PATTERN = r"Bambu_Studio_win_public-v[0-9.]+-[0-9]+\.exe$"
+# The pattern of 2026-10-04 to 2026-12-10: four spellings, each with a platform word.
+OLD_PATTERN_2026_10_04 = r"Bambu_Studio_(?:win_public|win|public)[_-]v([0-9]+(?:\.[0-9]+)+)-[0-9]+\.exe$"
 # Names, sizes and digest flags of the newest 28 releases, read from GitHub on 2026-10-04.
 RELEASES = os.path.join(TESTS_DIR, "releases_excerpt.json")
 # A label of four numbers joined by dots reads as an IPv4 address to the repository's hygiene
@@ -161,12 +163,13 @@ class RecipeFileTests(unittest.TestCase):
                 if match:
                     self.assertNotIsInstance(recipe["Input"].get(match.group(1)), bool, key)
 
-    def test_the_default_pattern_matches_the_four_spellings_of_the_exe_and_not_the_others(self):
+    def test_the_default_pattern_matches_the_five_spellings_of_the_exe_and_not_the_others(self):
         """The names are those of GitHub's release list of 2026-10-04 (releases_excerpt.json)."""
         pattern = re.compile(load(DOWNLOAD)["Input"]["SEARCH_PATTERN"])
         self.assertEqual(pattern.groups, 1)
         for spelling in ("Bambu_Studio_win_public-%s-%s.exe", "Bambu_Studio_win-%s-%s.exe",
-                         "Bambu_Studio_win_%s-%s.exe", "Bambu_Studio_public-%s-%s.exe"):
+                         "Bambu_Studio_win_%s-%s.exe", "Bambu_Studio_public-%s-%s.exe",
+                         "Bambu_Studio_%s-%s.exe"):
             name = spelling % (TAG, STAMP)
             self.assertTrue(pattern.match(name), name)
             self.assertEqual(pattern.match(name).group(1), LABEL)
@@ -179,6 +182,39 @@ class RecipeFileTests(unittest.TestCase):
                      "Bambu_Studio_mac-%s-pre_release.dmg" % TAG,
                      "Bambu_Studio_win-v-%s.exe" % STAMP):
             self.assertIsNone(pattern.match(name), name)
+
+    def test_the_release_of_2026_12_08_has_an_installer_with_no_platform_word_and_the_recipe_takes_it(self):
+        """Read from GitHub's release list on 2026-12-11: the newest release that is not a pre-release names its
+        installer with no platform word, the one before it has the older spelling. The old pattern passed over
+        the newest release and the provider fell back to the one before it, which the guard refused."""
+        newest_label = ".".join(("02", "09", "02", "65"))
+        previous_label = ".".join(("02", "09", "02", "62"))
+        newest = "Bambu_Studio_v%s-20261207204539.exe" % newest_label
+        previous = "Bambu_Studio_win-v%s-20261124164959.exe" % previous_label
+        listing = [
+            {"tag_name": "v" + newest_label, "prerelease": False, "assets": [
+                {"name": "BambuStudio_ubuntu22.04-v%s-20261208150728.AppImage" % newest_label},
+                {"name": "Bambu_Studio_v%s-20261207204539.dmg" % newest_label},
+                {"name": newest},
+                {"name": "Bambu_Studio_v%s-20261207204539.zip" % newest_label}]},
+            {"tag_name": "v" + previous_label, "prerelease": False, "assets": [
+                {"name": "Bambu_Studio_mac-v%s-20261124164959.dmg" % previous_label},
+                {"name": previous},
+                {"name": "Bambu_Studio_win-v%s.exe" % ".".join(("02", "09", "02", "63"))},
+                {"name": "signed_dll.rar"}]},
+        ]
+
+        def pick(pattern):
+            for release in listing:
+                for asset in release["assets"]:
+                    if re.match(pattern, asset["name"]):
+                        return release["tag_name"], asset["name"]
+
+        self.assertEqual(pick(OLD_PATTERN_2026_10_04), ("v" + previous_label, previous))
+        recipe_pattern = load(DOWNLOAD)["Input"]["SEARCH_PATTERN"]
+        self.assertEqual(pick(recipe_pattern), ("v" + newest_label, newest))
+        self.assertEqual(re.match(recipe_pattern, newest).group(1), newest_label)
+        self.assertEqual(re.match(recipe_pattern, previous).group(1), previous_label)
 
     def test_every_release_of_the_excerpt_has_exactly_one_installer_that_the_pattern_takes(self):
         pattern = re.compile(load(DOWNLOAD)["Input"]["SEARCH_PATTERN"])
@@ -344,7 +380,7 @@ class RecipeFileTests(unittest.TestCase):
             self.assertNotIn("ehearsed", description)
         self.assertIn("is NOT established", load(DOWNLOAD)["Description"])
         self.assertIn("2026-10-04", load(DOWNLOAD)["Description"])
-        self.assertIn("four spellings", load(DOWNLOAD)["Description"])
+        self.assertIn("five spellings", load(DOWNLOAD)["Description"])
         self.assertIn("AutoPkg takes the first release that has a matching file however old it is", load(DOWNLOAD)["Description"])
         self.assertIn("the package tool took the label, with its leading zeros, as written on 2026-10-04 (see the README)", load(PCMAN)["Description"])
         self.assertNotIn("has NOT been seen yet", load(PCMAN)["Description"])
@@ -733,10 +769,11 @@ class ReadmeTests(unittest.TestCase):
                        "no file was downloaded",
                        "flags its betas as pre-releases", "`v02.08.02.61` (published 2026-08-21)",
                        "429020440 bytes", "and a Windows `.zip` of the same build", "nobody opened",
-                       "four spellings of the installer's name",
+                       "five spellings of the installer's name",
                        "`Bambu_Studio_win_public-v<version>-<stamp>.exe`", "`Bambu_Studio_win-v<version>-<stamp>.exe`",
                        "`Bambu_Studio_win_v<version>-<stamp>.exe`", "`Bambu_Studio_public-v<version>-<stamp>.exe`",
-                       "`Bambu_Studio_(?:win_public|win|public)[_-]v([0-9]+(?:\\.[0-9]+)+)-[0-9]+\\.exe$`",
+                       "`Bambu_Studio_v<version>-<stamp>.exe` with no platform word",
+                       "`Bambu_Studio_(?:(?:win_public|win|public)[_-])?v([0-9]+(?:\\.[0-9]+)+)-[0-9]+\\.exe$`",
                        "exactly one file in each of the 28 releases", "its one group is the label",
                        "`v02.05.03.62` holds an installer whose name says `v02.05.03.61`",
                        "`v02.05.00.67` one that says `v02.05.00.66`", "`v02.05.00.65` one that says `v02.05.00.64`",
@@ -764,7 +801,7 @@ class ReadmeTests(unittest.TestCase):
                        "NOT established: that the switch `/S` installs silently on a PC; the install path and the architecture of the installed program",
                        "the version that the installed program reports about itself",
                        "leading zeros of the label",
-                       "that the next release keeps one of the four spellings",
+                       "that the next release keeps one of the five spellings",
                        "any install on a PC", "An install on a test PC is the check of each of them",
                        "stop. Nothing was written.",
                        "correct the recipe", "Never change the trust information first",

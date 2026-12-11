@@ -110,6 +110,8 @@ The exit code of the EXE is the exit code of Microsoft's `setup.exe /configure`,
 
 ## The inputs (set them in the override, never in the recipe)
 
+The true and false inputs are written as the strings `true` and `false` (`<string>false</string>`), not as `<true/>` or `<false/>`: AutoPkg 2.9.0 stops with a TypeError when a `%NAME%` reference names a boolean. The processor reads both forms. A test checks every reference.
+
 | Input | Default | Meaning |
 | --- | --- | --- |
 | `OFFICE_CHANNEL` | `MonthlyEnterprise` | `Current`, `MonthlyEnterprise` or `SemiAnnual`. The version is read from the channel's own folder on the CDN (`Office/Data/v64.cab`, the file Microsoft's tool reads) |
