@@ -5,9 +5,12 @@ processors is compared with what that processor declares: the shared ones
 (see ../../Win-SharedProcessors) and this folder's own AdobeReaderInfoProvider
 (tested in test_info_provider.py). The shared folder's tests are run separately.
 
-The download of this program has NO hard check (no vendor hash, no signature
-check). The tests make sure that nobody can overlook that: the Description of
-both recipes and the top of the README say it, and no recipe invents a check.
+Adobe publishes no hash: the download of this program is verified by its
+Authenticode signature (the shared AuthenticodeVerifier, tested in its own
+folder). The tests make sure that the step is there, after EndOfCheckPhase, with
+the arguments the processor declares and the signer's fields as read on
+2026-12-10, that the Descriptions and the README say what it proves and what it
+does not, and that nobody claims that it ran under AutoPkg.
 The version label of the EXE is read from the file by WindowsExeVersion; the
 chain test builds a small PE file to show that the label that reaches the
 package tool is the file's, not the products file's.
@@ -86,7 +89,8 @@ def read(path):
 def processor_classes():
     import importlib
     classes = {OWN_PROCESSOR: own.AdobeReaderInfoProvider}
-    for name in ("PcmanImporter", "CimianImporter", "ChecksumVerifier", "GitHubAssetDigest", "WindowsExeVersion"):
+    for name in ("PcmanImporter", "CimianImporter", "ChecksumVerifier", "GitHubAssetDigest", "WindowsExeVersion",
+                 "AuthenticodeVerifier"):
         classes[name] = getattr(importlib.import_module(name), name)
     return classes
 
@@ -131,7 +135,8 @@ class RecipeFileTests(unittest.TestCase):
     def test_the_download_steps_in_order(self):
         steps = [step["Processor"] for step in load(DOWNLOAD)["Process"]]
         self.assertEqual(steps, [
-            OWN_PROCESSOR, "URLDownloader", "EndOfCheckPhase", SHARED_PREFIX + "WindowsExeVersion",
+            OWN_PROCESSOR, "URLDownloader", "EndOfCheckPhase", SHARED_PREFIX + "AuthenticodeVerifier",
+            SHARED_PREFIX + "WindowsExeVersion",
         ])
 
     def test_the_pcman_recipe_has_one_step(self):
@@ -262,30 +267,94 @@ class RecipeFileTests(unittest.TestCase):
             self.assertNotIn(name, others)
 
 
-class NotVerifiedTests(unittest.TestCase):
-    """The download has no hard check. The recipes must say so in their first sentence."""
+SIGNER = {"CN": "Adobe Inc.", "O": "Adobe Inc.", "OU": "Acrobat DC", "L": "San Jose", "ST": "ca", "C": "US"}
+# The one sentence of the README that is to be replaced after the first run under AutoPkg with the step.
+NOT_RUN_SENTENCE = "The signature step was added on 2026-12-10 and has not run under AutoPkg yet."
 
-    def test_the_description_of_both_recipes_begins_by_saying_that_nothing_is_verified(self):
-        for path in (DOWNLOAD, PCMAN):
+
+def flat(text):
+    return re.sub(r"\s+", " ", text)
+
+
+class SignatureTests(unittest.TestCase):
+    """The download is verified by its signature. The step follows EndOfCheckPhase and reads the
+    downloaded file; the recipes say what it proves and that it has not run under AutoPkg."""
+
+    def step(self):
+        steps = [step for step in load(DOWNLOAD)["Process"] if step["Processor"].endswith("/AuthenticodeVerifier")]
+        self.assertEqual(len(steps), 1)
+        return steps[0]
+
+    def test_the_step_checks_the_downloaded_file_with_adobes_name_and_the_pinned_root(self):
+        import AuthenticodeVerifier
+        step = self.step()
+        self.assertEqual(step["Processor"], SHARED_PREFIX + "AuthenticodeVerifier")
+        arguments = step["Arguments"]
+        self.assertEqual(arguments["pathname"], "%pathname%")
+        self.assertEqual(arguments["expected_signer"], SIGNER)
+        self.assertEqual(arguments["code_signing_roots"], ["digicert-trusted-root-g4"])
+        self.assertEqual(arguments["timestamp_roots"], ["digicert-trusted-root-g4"])
+        for name in arguments["code_signing_roots"] + arguments["timestamp_roots"]:
+            self.assertIn(name, AuthenticodeVerifier.PINNED_ROOTS)
+        declared = AuthenticodeVerifier.AuthenticodeVerifier.input_variables
+        for name in arguments:
+            self.assertIn(name, declared)
+        self.assertNotIn("osslsigncode_path", arguments)
+        # no allowance of another digest is given: the processor's default holds
+        self.assertNotIn("digest_algorithms", arguments)
+
+    def test_expected_signer_has_exactly_the_fields_of_the_certificate(self):
+        signer = self.step()["Arguments"]["expected_signer"]
+        self.assertEqual(set(signer), {"CN", "O", "OU", "L", "ST", "C"})
+        self.assertEqual(signer["ST"], "ca")  # the two lower-case letters of the certificate
+        self.assertEqual(signer["CN"], "Adobe Inc.")  # with the final full stop
+        self.assertEqual(signer["O"], "Adobe Inc.")
+        for value in signer.values():
+            self.assertEqual(value, value.strip())
+
+    def test_the_step_comes_right_after_the_check_phase_and_before_the_version_is_read(self):
+        names = [step["Processor"] for step in load(DOWNLOAD)["Process"]]
+        self.assertEqual(names.index("EndOfCheckPhase") + 1, names.index(SHARED_PREFIX + "AuthenticodeVerifier"))
+        self.assertLess(names.index(SHARED_PREFIX + "AuthenticodeVerifier"), names.index(SHARED_PREFIX + "WindowsExeVersion"))
+
+    def test_the_signature_pair_is_what_both_importers_accept(self):
+        import AuthenticodeVerifier
+        import CimianImporter
+        import PcmanImporter
+        outputs = AuthenticodeVerifier.AuthenticodeVerifier.output_variables
+        for module in (CimianImporter, PcmanImporter):
+            self.assertIn(module.SIGNATURE_FLAG_VARIABLE, outputs)
+            self.assertIn(module.SIGNATURE_HASH_VARIABLE, outputs)
+
+    def test_every_description_says_how_the_download_is_verified(self):
+        self.assertIn("verified by its Authenticode signature, not by a hash", first_sentence(load(DOWNLOAD)["Description"]))
+        for path in (CIMIAN, PCMAN):
             with self.subTest(path=os.path.basename(path)):
-                sentence = first_sentence(load(path)["Description"])
-                self.assertIn("NOT verified yet", sentence)
+                self.assertIn("verified by the signature step of the download recipe",
+                              first_sentence(load(path)["Description"]))
+                self.assertNotIn("NOT verified yet", load(path)["Description"])
+        self.assertNotIn("NOT verified yet", load(DOWNLOAD)["Description"])
 
-    def test_the_download_description_names_the_two_missing_checks(self):
-        sentence = first_sentence(load(DOWNLOAD)["Description"])
-        self.assertIn("no hash", sentence)
-        self.assertIn("signature", sentence)
-
-    def test_the_download_description_says_what_the_recipe_does_and_that_it_was_not_run(self):
-        text = re.sub(r"\s+", " ", load(DOWNLOAD)["Description"])
-        for needle in ("AdobeReaderInfoProvider", "WindowsExeVersion", "the 32-bit installer",
+    def test_the_download_description_says_what_is_checked_and_what_is_not(self):
+        text = flat(load(DOWNLOAD)["Description"])
+        for needle in ("Adobe publishes no hash", "AuthenticodeVerifier",
+                       "CN and O Adobe Inc., OU Acrobat DC, L San Jose, ST ca, C US",
+                       "digicert-trusted-root-g4", "verified timestamp", "CRLs",
+                       "signature_verified and signature_sha256", "does not prove that a release that Adobe itself "
+                       "signed is harmless", "not the intermediate's", "needs osslsigncode",
+                       "AdobeReaderInfoProvider", "WindowsExeVersion", "the 32-bit installer",
                        "replaces the version of the products file", "read on 2026-10-02",
-                       "NOT run with AutoPkg"):
+                       NOT_RUN_SENTENCE):
             self.assertIn(needle, text)
         self.assertNotRegex(text, r"(?i)\brehearsed\b")
 
+    def test_the_not_run_sentence_is_one_findable_sentence_in_the_readme_and_the_download_description(self):
+        self.assertEqual(flat(read(README)).count(NOT_RUN_SENTENCE), 1)
+        self.assertEqual(flat(load(DOWNLOAD)["Description"]).count(NOT_RUN_SENTENCE), 1)
+        self.assertNotIn("the verifier accepted", flat(read(README)))
+
     def test_the_pcman_description_names_what_is_not_established_and_the_dry_run(self):
-        text = re.sub(r"\s+", " ", load(PCMAN)["Description"])
+        text = flat(load(PCMAN)["Description"])
         self.assertIn("EXE", text)
         self.assertIn("the version that the installer file itself carries", text)
         self.assertIn("not the version of Adobe's products file", text)
@@ -296,42 +365,39 @@ class NotVerifiedTests(unittest.TestCase):
         self.assertNotRegex(text, r"(?i)\brehearsed\b")
         self.assertNotIn("upgrade code", text)  # that check is for an MSI
 
-    def test_the_descriptions_say_that_a_real_run_is_refused_unless_the_override_allows_it(self):
-        for path in (DOWNLOAD, PCMAN):
-            text = re.sub(r"\s+", " ", load(path)["Description"])
-            with self.subTest(path=os.path.basename(path)):
-                self.assertIn("refuses a real run" if path == DOWNLOAD else "A real run is refused", text)
-                self.assertIn("pcman_allow_unverified", text)
-                self.assertIn("true", text)
+    def test_the_child_descriptions_name_the_flag_of_each_importer_for_a_run_without_the_step(self):
+        cimian = flat(load(CIMIAN)["Description"])
+        self.assertIn("Without that step CimianImporter refuses a real run unless the override sets "
+                      "cimian_allow_unverified to true", cimian)
+        self.assertNotIn("pcman", cimian)
+        pcman = flat(load(PCMAN)["Description"])
+        self.assertIn("Without that step the shared importer refuses a real run unless the override sets "
+                      "pcman_allow_unverified to true", pcman)
+        for text in (cimian, pcman):
+            self.assertIn("published, NOT verified", text)
 
     def test_no_recipe_sets_the_allowance_or_a_verified_flag_itself(self):
-        for path in (DOWNLOAD, PCMAN):
+        for path in (DOWNLOAD, CIMIAN, PCMAN):
             text = read(path)
-            self.assertNotIn("<key>pcman_allow_unverified</key>", text)
-            self.assertNotIn("checksum_verified", text)
-            self.assertNotIn("signature_verified", text)
-
-    def test_the_importer_would_refuse_a_real_run_of_this_chain(self):
-        """The download recipe has no step that sets a verified flag, so the
-        shared importer refuses a real run: read here from the steps."""
-        setters = {"ChecksumVerifier": "checksum_verified"}
-        names = [step["Processor"].rsplit("/", 1)[-1] for step in load(DOWNLOAD)["Process"] + load(PCMAN)["Process"]]
-        self.assertFalse(set(names) & set(setters))
-        # Nor does the provider or the version step declare such an output.
-        classes = processor_classes()
-        for name in (OWN_PROCESSOR, "WindowsExeVersion"):
-            self.assertFalse({"checksum_verified", "checksum_sha256"} & set(classes[name].output_variables))
+            for word in ("<key>pcman_allow_unverified</key>", "<key>cimian_allow_unverified</key>",
+                         "<key>checksum_verified</key>", "<key>signature_verified</key>",
+                         "<key>signature_sha256</key>", "<key>checksum_sha256</key>"):
+                self.assertNotIn(word, text)
 
     def test_no_recipe_invents_a_checksum_step(self):
-        for path in (DOWNLOAD, PCMAN):
+        for path in (DOWNLOAD, CIMIAN, PCMAN):
             text = read(path)
-            self.assertNotIn("ChecksumVerifier", text)
-            self.assertNotIn("GitHubAssetDigest", text)
-            self.assertNotIn("expected_sha256", text)
-            self.assertNotIn("sha256", text.lower())
+            for word in ("ChecksumVerifier", "GitHubAssetDigest", "expected_sha256", "CodeSignatureVerifier"):
+                self.assertNotIn(word, text)
             self.assertIsNone(HEX_64.search(text))
-            self.assertNotIn("CodeSignatureVerifier", text)
         self.assertNotIn("expected_sha256", own.AdobeReaderInfoProvider.output_variables)
+
+    def test_the_importer_would_refuse_a_real_run_of_a_chain_without_the_step(self):
+        """Neither the provider nor the version step sets a verified flag; only the signature step does."""
+        classes = processor_classes()
+        for name in (OWN_PROCESSOR, "WindowsExeVersion"):
+            self.assertFalse({"checksum_verified", "checksum_sha256", "signature_verified", "signature_sha256"}
+                             & set(classes[name].output_variables))
 
     def test_the_readme_opens_with_a_bold_status_line(self):
         lines = [line for line in read(README).splitlines() if line.strip()]
@@ -340,25 +406,49 @@ class NotVerifiedTests(unittest.TestCase):
         status = lines[2]
         self.assertTrue(status.startswith("**Status. Run on 2026-10-04 under AutoPkg 2.9.0, as follows."), status[:60])
         self.assertTrue(status.endswith("**"))
-        for needle in ("The download is NOT verified", "the shared signature check (`AuthenticodeVerifier`) is not part of this recipe", "REFUSES a real run",
-                       "pcman_allow_unverified", "Do not set it before a signature check is part of this recipe",
-                       "pcman import <file> --template adobereader --version <the label>",
-                       "No run of this recipe has published anything, and none can while the download is unverified",
-                       "nothing has been installed on a PC"):
+        for needle in ("The download is verified by its Authenticode signature, not by a hash", NOT_RUN_SENTENCE,
+                       "`AcroRdrDC2600322210_en_US.exe` (652939296 bytes)", "2026-12-08 07:16:42 GMT",
+                       "`CN=Adobe Inc.`", "`O=Adobe Inc.`", "`OU=Acrobat DC`", "`L=San Jose`",
+                       "`ST=ca` (the two lower-case letters, as the certificate has them)", "`C=US`",
+                       "`DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1`",
+                       "`digicert-trusted-root-g4`",
+                       "`DigiCert SHA256 RSA4096 Timestamp Responder 2026 1`",
+                       "`DigiCert Trusted G4 TimeStamping RSA4096 SHA256 2025 CA1`",
+                       "not permanent ones", "Whether the step accepts Adobe's installer is NOT established",
+                       "No run of this recipe has published anything; nothing has been installed on a PC"):
             self.assertIn(needle, status)
+        for stale in ("The download is NOT verified", "is not part of this recipe",
+                      "Do not set it before a signature check is part of this recipe",
+                      "none can while the download is unverified"):
+            self.assertNotIn(stale, status)
         self.assertNotIn("has NOT been run by anyone", status)
 
-    def test_the_readme_says_what_still_protects_and_that_it_is_not_enough(self):
-        text = re.sub(r"\s+", " ", read(README))
-        self.assertIn("**The label.**", text)
-        self.assertIn("**The same product.**", text)
-        self.assertIn("Whether it has an equivalent check for an EXE was NOT established by the writer", text)
-        self.assertIn("What remains does not replace a verification", text)
-        self.assertIn("a real run is refused before the package tool starts", text)
+    def test_the_readme_says_what_the_signature_proves_and_what_not(self):
+        text = flat(read(README))
+        for needle in ("**The download is verified by its signature.**", "`CN=Adobe Inc.`", "`O=Adobe Inc.`",
+                       "`OU=Acrobat DC`", "`L=San Jose`", "`ST=ca`", "`C=US`", "`digicert-trusted-root-g4`",
+                       "the final full stop of the name is part of it",
+                       "`serialNumber`, `businessCategory` and `jurisdiction` fields are not compared",
+                       "`signature_verified` and `signature_sha256`",
+                       "**Not established.** The step has not run under AutoPkg",
+                       "a bad release that Adobe itself signed passes",
+                       "only the signing certificate's CRL is read",
+                       "**The step needs `osslsigncode`**", "**An older release, signed for real.**",
+                       "It does not refuse an older version",
+                       "**The label.**", "**The same product.**",
+                       "Whether it has an equivalent check for an EXE was NOT established by the writer",
+                       "Without the signature step, a file of another product, or with other content"):
+            self.assertIn(needle, text)
+        self.assertNotIn("What remains does not replace a verification", text)
+        self.assertNotIn("a real run is refused before the package tool starts", text)
 
-    def test_the_real_run_step_says_not_yet(self):
+    def test_the_real_run_steps_need_only_the_dry_run_switch(self):
         text = read(README)
-        self.assertIn("## d. Switch a real run on (NOT YET: see the status line)", text)
+        self.assertIn("## d. Switch a real run on\n", text)
+        self.assertIn("### 4. Switch a real run on\n", text)
+        self.assertNotIn("NOT YET", text)
+        self.assertIn("That one line is enough: the signature step verifies the download.", flat(text))
+        self.assertIn("The signature step verifies the download, so one line in the override is enough", flat(text))
         self.assertLess(text.index("**Status."), text.index("## a."))
 
     def test_the_hand_command_uses_the_template_and_the_label(self):
@@ -376,8 +466,10 @@ class NotVerifiedTests(unittest.TestCase):
         self.assertEqual(len(first_imports), 1)
         self.assertLess(first_imports[0].start(), text.index("## b."))
 
-    def test_the_override_lines_that_allow_an_unverified_run_are_two_and_marked(self):
+    def test_the_override_lines_that_allow_an_unverified_run_are_kept_for_a_run_without_the_step(self):
         text = read(README)
+        self.assertIn("**Without the signature step**", text)
+        self.assertIn("**Only when the signature step cannot be used**", text)
         self.assertIn("Add :Input:pcman_dry_run bool false", text)
         self.assertIn("Add :Input:pcman_allow_unverified bool true", text)
         self.assertIn("Both lines are needed", text)
@@ -615,7 +707,7 @@ class ReadmeTests(unittest.TestCase):
         self.assertTrue(fetched)
         verified, _, rest = fetched.partition("NOT established:")
         self.assertTrue(rest)
-        not_established, _, after = rest.partition("The download is NOT verified")
+        not_established, _, after = rest.partition("The download is verified by its Authenticode signature")
         self.assertTrue(after)
         for needle in ("an earlier HEAD request got 403, a GET answers 200",
                        "https://rdc.adobe.io/reader/products?lang=en&platformArch=64&site=landing"
@@ -831,11 +923,15 @@ class RealRunReadmeTests(unittest.TestCase):
 class FlagNameTests(unittest.TestCase):
     """The cimian recipe's flag for an unverified download is `cimian_allow_unverified`; `pcman_allow_unverified` is the package tool's."""
 
-    def test_the_download_description_names_the_flag_of_each_recipe_correctly(self):
-        text = re.sub(r"\s+", " ", load(DOWNLOAD)["Description"])
-        self.assertIn("refuses a real run of the cimian recipe unless the override sets cimian_allow_unverified to true "
-                      "(pcman_allow_unverified for the package tool's recipe)", text)
-        self.assertNotIn("of the cimian recipe unless the override sets pcman_allow_unverified", text)
+    def test_each_child_description_names_the_flag_of_its_own_importer(self):
+        self.assertIn("cimian_allow_unverified", load(CIMIAN)["Description"])
+        self.assertNotIn("pcman_allow_unverified", load(CIMIAN)["Description"])
+        self.assertIn("pcman_allow_unverified", load(PCMAN)["Description"])
+        self.assertNotIn("cimian_allow_unverified", load(PCMAN)["Description"])
+
+    def test_the_download_description_no_longer_tells_a_person_to_set_a_flag(self):
+        text = flat(load(DOWNLOAD)["Description"])
+        self.assertNotIn("allow_unverified", text)
 
 
 class CimianRecipeTests(unittest.TestCase):
@@ -948,14 +1044,12 @@ class CimianRecipeTests(unittest.TestCase):
                           "cimian_allow_product_change to true", description)
         self.assertNotIn("warns when an MSI", description)
 
-    def test_the_description_of_an_unverified_download_says_so_first(self):
+    def test_the_description_says_that_the_signature_step_verifies_the_import(self):
         description = load(CIMIAN)["Description"]
-        if True:
-            self.assertTrue(description.startswith("This import is NOT verified yet:"))
-            self.assertIn("cimian_allow_unverified", description)
-            self.assertIn("published, NOT verified", description)
-        else:
-            self.assertNotIn("NOT verified yet", description)
+        self.assertTrue(description.startswith("This import is verified by the signature step of the download recipe"))
+        self.assertIn("cimian_allow_unverified", description)
+        self.assertIn("published, NOT verified", description)
+        self.assertNotIn("NOT verified yet", description)
 
     def test_the_cimian_recipe_names_only_the_shared_importer_and_it_is_in_the_shared_folder(self):
         for step in load(CIMIAN)["Process"]:
@@ -1076,16 +1170,13 @@ class CimianReadmeTests(unittest.TestCase):
         self.assertIsNone(re.search(r"(?i)\b[0-9a-f]{64}\b", self.generic))
         self.assertNotIn("Published adobereader", self.generic)
 
-    def test_an_unverified_download_is_said_not_yet_in_the_generic_way(self):
-        if True:
-            self.assertIn("**The download of this program is NOT verified**", self.generic)
-            self.assertIn("### 4. Switch a real run on (NOT YET: see the status line)", self.generic)
-            self.assertIn("Add :Input:cimian_allow_unverified bool true", self.generic)
-            self.assertIn("**Not yet.**", self.generic)
-            self.assertLess(self.generic.index("Add :Input:cimian_dry_run bool false"), self.generic.index("Add :Input:cimian_allow_unverified bool true"))
-        else:
-            self.assertNotIn("cimian_allow_unverified bool true", self.generic)
-            self.assertNotIn("NOT verified", self.generic)
+    def test_the_generic_way_says_that_the_signature_verifies_and_needs_the_tool(self):
+        self.assertIn("**The download of this program is verified by its signature**", self.generic)
+        self.assertIn("### 4. Switch a real run on\n", self.generic)
+        self.assertIn("That one line is enough: the signature step verifies the download.", flat(self.generic))
+        self.assertIn("Add :Input:cimian_allow_unverified bool true", self.generic)
+        self.assertNotIn("**Not yet.**", self.generic)
+        self.assertLess(self.generic.index("Add :Input:cimian_dry_run bool false"), self.generic.index("Add :Input:cimian_allow_unverified bool true"))
 
     def test_the_package_tools_way_says_the_tool_is_not_in_this_repository(self):
         self.assertIn("**not part of this repository**", self.tool)

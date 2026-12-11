@@ -3,7 +3,7 @@
 <plist version="1.0">
     <dict>
         <key>Description</key>
-        <string>This download is NOT verified yet: Adobe publishes no hash for the installer, and the shared signature check (AuthenticodeVerifier) is not part of this recipe, so nothing proves that the file is what Adobe published. The shared importer therefore refuses a real run of the cimian recipe unless the override sets cimian_allow_unverified to true (pcman_allow_unverified for the package tool's recipe). Reads the current Adobe Acrobat Reader version from the public products file that Adobe's own download page calls, by this folder's own processor (AdobeReaderInfoProvider), builds the address of the installer from it by the scheme that Adobe's download server was seen to use (the 32-bit installer, English or all languages), downloads it, and then reads the version that the installer file itself carries (WindowsExeVersion), which replaces the version of the products file. The recipe never stops on an unchanged download, so a failed import is tried again at the next run. The products file and the installer's address scheme were read on 2026-10-02; the recipe was NOT run with AutoPkg.</string>
+        <string>This download is verified by its Authenticode signature, not by a hash: Adobe publishes no hash for the installer. After EndOfCheckPhase, before anything reads the file, the shared processor AuthenticodeVerifier checks with osslsigncode that the installer is the bytes that were signed (Authenticode leaves out the checksum field and the certificate table; the processor checks that the table holds one entry with the signature and its zero padding and ends the file; the certificates inside the signature are not covered by it and can hold other bytes), that the certificate that signed it is Adobe's (CN and O Adobe Inc., OU Acrobat DC, L San Jose, ST ca, C US), that its chain and the chain of its timestamp end in the pinned root digicert-trusted-root-g4, that the signature has a verified timestamp, and that the CRLs of the signing and the timestamp certificate could be read and do not list them; it then sets signature_verified and signature_sha256, which the importers accept only for the file they import. It does not prove that a release that Adobe itself signed is harmless, only the signing certificate's CRL is read (over HTTP), not the intermediate's, and a new place or name in Adobe's next certificate stops the run until a person updates the recipe. The step needs osslsigncode and HTTP access to the CRL addresses; without them every run stops. The signature step was added on 2026-12-10 and has not run under AutoPkg yet. Reads the current Adobe Acrobat Reader version from the public products file that Adobe's own download page calls, by this folder's own processor (AdobeReaderInfoProvider), builds the address of the installer from it by the scheme that Adobe's download server was seen to use (the 32-bit installer, English or all languages), downloads it, and then, after the signature check, reads the version that the installer file itself carries (WindowsExeVersion), which replaces the version of the products file. The recipe never stops on an unchanged download, so a failed import is tried again at the next run. The products file and the installer's address scheme were read on 2026-10-02; the recipe ran under AutoPkg on 2026-10-04 without the signature step (see the README).</string>
         <key>Identifier</key>
         <string>com.github.serrc-techops.download.AdobeReader-Win</string>
         <key>Input</key>
@@ -33,6 +33,38 @@
             <dict>
                 <key>Processor</key>
                 <string>EndOfCheckPhase</string>
+            </dict>
+            <dict>
+                <key>Processor</key>
+                <string>com.github.serrc-techops.SharedProcessors/AuthenticodeVerifier</string>
+                <key>Arguments</key>
+                <dict>
+                    <key>pathname</key>
+                    <string>%pathname%</string>
+                    <key>expected_signer</key>
+                    <dict>
+                        <key>CN</key>
+                        <string>Adobe Inc.</string>
+                        <key>O</key>
+                        <string>Adobe Inc.</string>
+                        <key>OU</key>
+                        <string>Acrobat DC</string>
+                        <key>L</key>
+                        <string>San Jose</string>
+                        <key>ST</key>
+                        <string>ca</string>
+                        <key>C</key>
+                        <string>US</string>
+                    </dict>
+                    <key>code_signing_roots</key>
+                    <array>
+                        <string>digicert-trusted-root-g4</string>
+                    </array>
+                    <key>timestamp_roots</key>
+                    <array>
+                        <string>digicert-trusted-root-g4</string>
+                    </array>
+                </dict>
             </dict>
             <dict>
                 <key>Processor</key>

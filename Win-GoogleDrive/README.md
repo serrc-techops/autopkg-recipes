@@ -2,19 +2,20 @@
 
 A Windows recipe pair: Google Drive for desktop, the `.exe` installer, with the version label read from the EXE itself.
 
-**Status. Run on 2026-10-04 under AutoPkg 2.9.0, as follows. The first import (the command of step a.3 below, run with `--no-prompt` and `--build`) made the template `googledrive` (an EXE item, label of four numbers read from the file's fixed file information, the first of them `131`, architectures `x64`) in the package tool's repository, in the catalog `Production`. The first import went beside the Chocolatey item `googledrive` (version 1.0) without any option of the tool; the Chocolatey item file and its `googledrive-1.0` pkginfo remain until a person removes them by hand, and `pcman validate` warns that the item has two versions until then. The override of `GoogleDrive.pcman` (`make-override` with `--override-dir`, `ParentRecipe` right, `verify-trust-info` OK, `pcman_dry_run` false) then ran for real: the download and the label step went through, and the importer REFUSED the run with `The download was not verified: no step of the recipe set checksum_verified together with the checksum_sha256 of this file. Nothing was published. ...` (exit 70), which is what an unverified download must get; `pcman_allow_unverified` was not set. The override downloaded the file again about ten minutes after the first import, and its hash was the imported file's. The hand-import form `pcman import <file> --template googledrive --version <the label> --no-prompt --if-new --dry-run` printed `Nothing new: googledrive <label> exists already ...` with exit 3. `pcman catalogs` ran once for all the new items together (2026-10-04): the tool's configured command ran `makecatalogs` on the repository's server, with exit 0, and wrote the catalogs `All` and `Production`, 106 items each. The file is a 64-bit PE file (read from its header). The silent switch `--silent` was used on 2026-10-04: the operator took it from Google's help page for administrators ("Set up Drive for desktop"); it was NOT tested on a PC. A switch that begins with `-` must be given as `--install-arguments=--silent`: `--install-arguments --silent` fails with `argument --install-arguments: expected one argument` (exit 2). No `--install-path` was given (the installed program's folder carries the version), so the template has NO install check until a person adds one; the client then relies on the ManagedInstalls registry. Still NOT established after those runs: that the switch installs silently on a PC; an install check; any install. Some facts of the source were fetched by the writer on 2026-10-02, before those runs: Read from Google's server on that day: `https://dl.google.com/drive-file-stream/GoogleDriveSetup.exe` answered 200 with no redirect, 291173528 bytes, last modified 2026-10-01 14:26 GMT; the address holds no version, and no hash was found for the file. The real file (291173528 bytes, downloaded from that address) was also read with `WindowsExeVersion` on 2026-10-02: it has a version resource, `exe_product_version` and `exe_file_version` are both the four numbers 131, 0, 2 and 0 joined by dots, the fixed file information holds the same four numbers, `exe_product_name` is `Google Drive`, and so `version` is those four numbers, with no text in them. NOT established: that Google publishes no hash or signature check for this file (the writer saw none and knows of none); that the EXE's own ProductVersion (the four numbers above) equals the version number that Google publishes for Drive; that the package tool has a check of the product for an EXE (for an MSI it refuses another upgrade code); the silent switch on a PC and the path of the installed program (the switch was used on 2026-10-04 and not tested; no install path was given); that Google's server answers the questions that AutoPkg asks about a changed file (a last-modified date was seen, nothing else was looked at); any install on a PC. The first install on a test PC is the check of what is NOT established. When a run fails, STOP: nothing was written (a run that fails before the import writes nothing). Read the real address in a browser, and the file's properties on a Windows PC, correct the recipe, and only then look at the trust information. Never accept new trust information first to make a failure go away.**
+**Status. Run on 2026-10-04 under AutoPkg 2.9.0, as follows. The first import (the command of step a.3 below, run with `--no-prompt` and `--build`) made the template `googledrive` (an EXE item, label of four numbers read from the file's fixed file information, the first of them `131`, architectures `x64`) in the package tool's repository, in the catalog `Production`. The first import went beside the Chocolatey item `googledrive` (version 1.0) without any option of the tool; the Chocolatey item file and its `googledrive-1.0` pkginfo remain until a person removes them by hand, and `pcman validate` warns that the item has two versions until then. The override of `GoogleDrive.pcman` (`make-override` with `--override-dir`, `ParentRecipe` right, `verify-trust-info` OK, `pcman_dry_run` false) then ran for real: the download and the label step went through, and the importer REFUSED the run with `The download was not verified: no step of the recipe set checksum_verified together with the checksum_sha256 of this file. Nothing was published. ...` (exit 70), which is what an unverified download had to get; `pcman_allow_unverified` was not set. That run was made before the signature step was added to this recipe (see the paragraph after this one). The override downloaded the file again about ten minutes after the first import, and its hash was the imported file's. The hand-import form `pcman import <file> --template googledrive --version <the label> --no-prompt --if-new --dry-run` printed `Nothing new: googledrive <label> exists already ...` with exit 3. `pcman catalogs` ran once for all the new items together (2026-10-04): the tool's configured command ran `makecatalogs` on the repository's server, with exit 0, and wrote the catalogs `All` and `Production`, 106 items each. The file is a 64-bit PE file (read from its header). The silent switch `--silent` was used on 2026-10-04: the operator took it from Google's help page for administrators ("Set up Drive for desktop"); it was NOT tested on a PC. A switch that begins with `-` must be given as `--install-arguments=--silent`: `--install-arguments --silent` fails with `argument --install-arguments: expected one argument` (exit 2). No `--install-path` was given (the installed program's folder carries the version), so the template has NO install check until a person adds one; the client then relies on the ManagedInstalls registry. Still NOT established after those runs: that the switch installs silently on a PC; an install check; any install. Some facts of the source were fetched by the writer on 2026-10-02, before those runs: Read from Google's server on that day: `https://dl.google.com/drive-file-stream/GoogleDriveSetup.exe` answered 200 with no redirect, 291173528 bytes, last modified 2026-10-01 14:26 GMT; the address holds no version, and no hash was found for the file. The real file (291173528 bytes, downloaded from that address) was also read with `WindowsExeVersion` on 2026-10-02: it has a version resource, `exe_product_version` and `exe_file_version` are both the four numbers 131, 0, 2 and 0 joined by dots, the fixed file information holds the same four numbers, `exe_product_name` is `Google Drive`, and so `version` is those four numbers, with no text in them. NOT established: that Google publishes no hash for this file (the writer saw none and knows of none); that the EXE's own ProductVersion (the four numbers above) equals the version number that Google publishes for Drive; that the package tool has a check of the product for an EXE (for an MSI it refuses another upgrade code); the silent switch on a PC and the path of the installed program (the switch was used on 2026-10-04 and not tested; no install path was given); that Google's server answers the questions that AutoPkg asks about a changed file (a last-modified date was seen, nothing else was looked at); any install on a PC. The first install on a test PC is the check of what is NOT established. When a run fails, STOP: nothing was written (a run that fails before the import writes nothing). Read the real address in a browser, and the file's properties on a Windows PC, correct the recipe, and only then look at the trust information. Never accept new trust information first to make a failure go away.**
 
-**Not verified. The download is NOT verified: Google publishes no hash for the file, and the shared signature check (`AuthenticodeVerifier`) is not part of this recipe. Because of this the shared importer REFUSES a real run of this recipe (nothing is published) unless the override sets `pcman_allow_unverified` to true. Do not set it before a signature check is part of this recipe. Until then run the dry run only, and import by hand after a person has checked the file: `pcman import <file> --template googledrive --version <label>` (the label of an EXE: see "The label" below). A real run of this recipe was REFUSED on 2026-10-04 (see the status line above), and nothing has been installed on a PC. The Windows overrides folder is not one of AutoPkg's override folders, so every override command here carries `--override-dir`: see the paragraph below.**
+**Verified by its signature, not by a hash: Google publishes no hash for the file. The step `AuthenticodeVerifier` checks that the downloaded installer carries a valid, timestamped Authenticode signature of Google LLC (see "What protects, and what does not"), and the importers then accept a real run. The signature step was added on 2026-12-10 and has not run under AutoPkg yet. A real run of this recipe was REFUSED on 2026-10-04, before that step was part of the recipe (see the status line above), and nothing has been installed on a PC. Run the dry run first and read what the step prints. Without the signature step a real run is refused unless the override sets `pcman_allow_unverified` to true (`cimian_allow_unverified` for the cimian recipe); import by hand then, after a person has checked the file: `pcman import <file> --template googledrive --version <label>` (the label of an EXE: see "The label" below). The Windows overrides folder is not one of AutoPkg's override folders, so every override command here carries `--override-dir`: see the paragraph below.**
 
 | Recipe | Identifier | What it does |
 | --- | --- | --- |
-| `GoogleDrive-Win.download.recipe` | `com.github.serrc-techops.download.GoogleDrive-Win` | Downloads the Google Drive for desktop installer that Google serves at a fixed address (an EXE), kept under the file name of the address, and reads its version from the file itself (`WindowsExeVersion`). It has no hard check |
+| `GoogleDrive-Win.download.recipe` | `com.github.serrc-techops.download.GoogleDrive-Win` | Downloads the Google Drive for desktop installer that Google serves at a fixed address (an EXE), kept under the file name of the address, and checks its signature (`AuthenticodeVerifier`), then reads its version from the file itself (`WindowsExeVersion`) |
 | `GoogleDrive.cimian.recipe` | `com.github.serrc-techops.cimian.GoogleDrive` | Parent: the download recipe. Hands the file and its label to `CimianImporter`, which publishes it as a new version of the item into any Cimian repository (a copy of the repository's newest pkginfo of the item, with what belongs to the installer file replaced), or says that nothing is new |
 | `GoogleDrive.pcman.recipe` | `com.github.serrc-techops.pcman.GoogleDrive` | Parent: the download recipe. Hands the file and its label to the package tool (`pcman`), which publishes it as a new version of the template item, or says that nothing is new |
 
 **Three recipes.** The download recipe is the parent of both of the others. `GoogleDrive.cimian.recipe` is for any Cimian repository: its last step is `CimianImporter`, and no other tool is needed. `GoogleDrive.pcman.recipe` is the package tool's way, with `PcmanImporter`: it is what the `.cimian.recipe` was before the processors were separated from the package tool. The section "With any Cimian repository" comes first below, then "With the package tool (pcman)".
 
-The steps of the download recipe are `URLDownloader`, `EndOfCheckPhase` and then
+The steps of the download recipe are `URLDownloader`, `EndOfCheckPhase`, the shared step
+`AuthenticodeVerifier` (the signature check, see below) and then
 `WindowsExeVersion`, which is a shared processor: it reads the ProductVersion of the
 downloaded EXE and outputs it as `version`; the cimian recipe passes that as `version`, and the
 pcman recipe as the package tool's `pcman_version`. How the processor reads the file and which string it
@@ -28,21 +29,56 @@ Below, `pcman` stands for
 
 ## What protects, and what does not
 
-Nothing proves that the downloaded file is what Google published: there is no vendor
-hash, and the shared signature check (`AuthenticodeVerifier`) is not part of this recipe. The shared importer knows this: no step of
-the recipe sets `checksum_verified` with the hash of the file, so a real run is refused
-before the package tool starts. What remains does not replace a verification.
+Google publishes no hash for the file. **The download is verified by its signature.** Right
+after `EndOfCheckPhase` the shared step `AuthenticodeVerifier` (see `../Win-SharedProcessors/README.md`)
+checks the downloaded EXE with `osslsigncode`, and stops the run unless all of this holds:
+
+- the signature covers the file: every byte except the checksum field of the header, the certificate
+  table's entry in the header and the certificate table itself, which must hold exactly one entry and
+  nothing but the signature and zero padding. The certificates that the signature carries are not covered
+  (see item 2 of the shared README);
+- the certificate that signed has exactly the subject `CN=Google LLC`, `O=Google LLC`, `L=Mountain View`,
+  `ST=California`, `C=US`, and no `OU` (compared field by field, exactly; the other fields of the
+  certificate are not compared). When Google's next certificate names another place or name, the step
+  stops the run until a person has looked and changed the recipe: that is intended;
+- its chain ends in the pinned root `digicert-trusted-root-g4` (DigiCert Trusted Root G4), and the chain of
+  the timestamp in the same root;
+- the signature has a timestamp that the tool verified, and the CRL of the signing certificate and of
+  the timestamp's certificate could be read and does not list them.
+
+The step outputs `signature_verified` and `signature_sha256` (the hash of the EXE), and both importers
+accept a real run only when that hash is the hash of the file they import.
+
+**Read on 2026-12-10**, with `osslsigncode` 2.x, from the file that the recipe downloaded that day (not by
+the processor, and not in a run under AutoPkg): `GoogleDriveSetup.exe`, 280797848 bytes, a PE file; signed with
+a timestamp of 2026-11-09 22:08:15 GMT; the signing certificate's subject is the one above (its other fields,
+`serialNumber`, `businessCategory` and the jurisdiction, are not compared); it was issued by `DigiCert Trusted G4
+Code Signing RSA4096 SHA384 2021 CA1`, and the chain ends in DigiCert Trusted Root G4; the timestamp is from
+`DigiCert SHA256 RSA4096 Timestamp Responder 2026 1` under `DigiCert Trusted G4 TimeStamping RSA4096 SHA256
+2025 CA1`, which also ends in DigiCert Trusted Root G4. **The signature step was added on 2026-12-10 and has not run under AutoPkg yet.** What the step prints for this
+file is not known until it has run.
+
+**What the signature does not prove.** That the release is harmless: a bad release that Google itself
+signed passes. That Google's key was not stolen before the certificate was revoked. That a certificate
+revoked within the last CRL period is caught (the CRL comes over HTTP, and an older one that is still valid can
+be handed over). The revocation of the intermediate certificate (only the signing certificate's CRL is read).
+That the certificates inside the signature are Google's. That it is the product and the newest release that the
+recipe wants: an older release, or another program that Google signed, passes this step. **The step needs
+`osslsigncode`** (`brew install osslsigncode`) and HTTP access to the CRL addresses in Google's and DigiCert's
+certificates; without either it stops the run, also a dry run.
+
+The checks below remain beside the signature:
 
 - **The label.** An EXE has no version that the package tool can read for itself, so
-  the recipe passes the label that `WindowsExeVersion` read from the file. That is data
-  in the file: it shows what the file claims, and proves nothing about where the file
-  came from. The label must equal what a person reads in the file's properties (the
+  the recipe passes the label that `WindowsExeVersion` read from the file. The version resource lies
+  inside what the signature covers, so after the signature step the label is Google's own for this
+  file; it is still the installer's version (see the section on it below). The label must equal what a person reads in the file's properties (the
   Details tab of a Windows PC); the first dry run shows it.
 - **The same product.** For an MSI the package tool refuses a different upgrade code.
   Whether it has an equivalent check for an EXE was NOT established by the writer. For
   this recipe the checks are the dry run and a person's look at what it plans.
 
-A file of another product, or with other content (a changed file of the vendor, or a
+Without the signature step, a file of another product, or with other content (a changed file of the vendor, or a
 changed download on the way), could pass these checks.
 
 ## The label
@@ -92,7 +128,7 @@ An override that was made from this recipe before the recipes were separated fro
 
 **Line numbers.** A file and a line of the Cimian client that this section names (for example `InstallerService.cs:936`) are from `windowsadmins/cimian` at commit `e10498b`, read on 2026-10-04 and not checked against a later version.
 
-**The download of this program is NOT verified** (see the status line above, which speaks of `pcman_allow_unverified` for the package tool's way). For this way the same rule holds with the input `cimian_allow_unverified`: `CimianImporter` REFUSES a real run of a download that no step verified (nothing is published) unless the override sets `cimian_allow_unverified` to true. Do not set it before a verification step exists. A dry run is allowed, and prints a `WARNING: the download was NOT verified` line.
+**The download of this program is verified by its signature** (see "What protects, and what does not"). `CimianImporter` accepts a real run because the step `AuthenticodeVerifier` set `signature_verified` with the hash of the EXE. Without that step it REFUSES a real run (nothing is published) unless the override sets `cimian_allow_unverified` to true.
 
 ### 1. What must exist first
 
@@ -109,9 +145,11 @@ An override that was made from this recipe before the recipes were separated fro
    The root is the folder that has `pkgs/` and `pkgsinfo/`. Write the value as a string. The share must be mounted;
    `CimianImporter` never makes the root, `pkgs/` or `pkgsinfo/`. The input is named `cimian_repo`; the preference is the one name in upper case.
 
-3. **The version label** needs no program: the download recipe's step `WindowsExeVersion` reads it from the `.exe` itself, and this recipe passes it on as `%version%`.
+3. **`osslsigncode` on the build machine** (`brew install osslsigncode`): the step `AuthenticodeVerifier` checks the signature with it, and looks for it only in `/opt/homebrew/bin` and `/usr/local/bin` (not on the `PATH`; no input names another program). Without it every run stops, also a dry run.
 
-4. **The item.** The item's name is the recipe's input `CIMIAN_NAME`, `googledrive`. If the repository has an item of that name, its newest pkginfo (by the client's order of versions) is the template: nothing is to be made, and its catalogs, arguments, scripts and checks are carried into the new version. The recipe's `pkginfo` does not change a template: a key that the template lacks is added, a key that the template has with another value keeps the template's, and a NOTE names each (the display name of the recipe does not rename an item that has another). `cimian_pkginfo_wins` set to true in the override lets the recipe's `pkginfo` win instead, for example `pkginfo: {catalogs: [Testing]}` to put new versions into another catalog first. If it has no item of that name, the first real run builds a pkginfo from the recipe's `pkginfo` (the display name and the developer) and the inputs, in the catalog `Development`; that pkginfo is then the template of every later version. If the repository has pkginfo files of the item for several architectures, the run stops until the override gives `cimian_architecture` (for example `x64`).
+4. **The version label** needs no program: the download recipe's step `WindowsExeVersion` reads it from the `.exe` itself, and this recipe passes it on as `%version%`.
+
+5. **The item.** The item's name is the recipe's input `CIMIAN_NAME`, `googledrive`. If the repository has an item of that name, its newest pkginfo (by the client's order of versions) is the template: nothing is to be made, and its catalogs, arguments, scripts and checks are carried into the new version. The recipe's `pkginfo` does not change a template: a key that the template lacks is added, a key that the template has with another value keeps the template's, and a NOTE names each (the display name of the recipe does not rename an item that has another). `cimian_pkginfo_wins` set to true in the override lets the recipe's `pkginfo` win instead, for example `pkginfo: {catalogs: [Testing]}` to put new versions into another catalog first. If it has no item of that name, the first real run builds a pkginfo from the recipe's `pkginfo` (the display name and the developer) and the inputs, in the catalog `Development`; that pkginfo is then the template of every later version. If the repository has pkginfo files of the item for several architectures, the run stops until the override gives `cimian_architecture` (for example `x64`).
 
    **What a person completes by hand for an `.exe`, in the override's `pkginfo`:** the silent arguments (`installer: {args: [...]}`; `args` is the key the client reads, `UpdateModels.cs:772-773`) and an install check (`installs`, or `check`), because without a check the client treats the item as not installed unless the ManagedInstalls registry has a trace of it (`StatusService.cs:194-219` and `:268-298`). The recipe's `pkginfo` does NOT give the silent arguments: this folder's README does not establish them (the first step of the package tool's way below marks what is only the writer's knowledge or was not read), so they are left for a person who has read them in the vendor's documentation and tried them on a test PC. The run says in a WARNING that the pkginfo has no install check.
 
@@ -142,11 +180,11 @@ Expected, also without `-v` (the lines that `CimianImporter` prints, read in its
     Would write <CIMIAN_NAME> <version>: pkgsinfo/<the item's folder>/<CIMIAN_NAME>-<version>.yaml and pkgs/<the item's folder>/<CIMIAN_NAME>-<version>.exe (<size> bytes).
     Template: <CIMIAN_NAME> <the newest version in the repository> (pkgsinfo/<the item's folder>/...).
 
-followed by the NOTE and WARNING lines about what is carried from the template, and at the end the report row with the result `dry run, nothing written`. The plan itself (the pkginfo's text) is not printed. The repository is unchanged. If the repository has this version already, the line is `Nothing new: <CIMIAN_NAME> <version> is in the repository already (it has this version). Nothing was written.` instead. That is correct. If the repository has no item of this name, the second line is `No template: the pkginfo is built from the inputs.`
+followed by the NOTE and WARNING lines about what is carried from the template, and at the end the report row with the result `dry run, nothing written`. Before them, with `-v`, the signature step prints `Signature verified: GoogleDriveSetup.exe, signed by CN=Google LLC, O=Google LLC, C=US, timestamp ...; SHA-256 ...` (not seen yet: the step has not run under AutoPkg). The plan itself (the pkginfo's text) is not printed. The repository is unchanged. If the repository has this version already, the line is `Nothing new: <CIMIAN_NAME> <version> is in the repository already (it has this version). Nothing was written.` instead. That is correct. If the repository has no item of this name, the second line is `No template: the pkginfo is built from the inputs.`
 
 If the run stops before this, with an error from the download recipe's steps, nothing was written: read the error, and correct the recipe, never the trust information first.
 
-### 4. Switch a real run on (NOT YET: see the status line)
+### 4. Switch a real run on
 
     /usr/libexec/PlistBuddy -c 'Add :Input:cimian_dry_run bool false' \
         <the Windows overrides folder>/GoogleDrive.cimian.recipe
@@ -154,12 +192,12 @@ If the run stops before this, with an error from the download recipe's steps, no
 
 The trust check still reports OK: a change of the `Input` does not break trust. Do not use `-k cimian_dry_run=false` instead: on the command line it applies to every recipe of that run.
 
-**Not yet.** This download has no verification step, so `CimianImporter` refuses the real run below until the override also sets `cimian_allow_unverified` to true, which a person decides only after the file was checked by hand, and which is then written in the override's `Input`, never in the recipe:
+That one line is enough: the signature step verifies the download. **Only when the signature step cannot be used** (for example when Google signs with another certificate and a person has checked the file by hand) may the override also set `cimian_allow_unverified` to true, and then the step must be taken out of a copy of the recipe, because it stops the run first. That is a person's decision, written in the override's `Input`, never in the recipe:
 
     /usr/libexec/PlistBuddy -c 'Add :Input:cimian_allow_unverified bool true' \
         <the Windows overrides folder>/GoogleDrive.cimian.recipe
 
-With it the run prints `WARNING: published WITHOUT a verified download` and the report row says `published, NOT verified`.
+With it a run of an unverified download prints `WARNING: published WITHOUT a verified download` and the report row says `published, NOT verified`.
 
 ### 5. The real run, the catalogs, the second run
 
@@ -246,6 +284,9 @@ This way needs the owner's package tool, `pcman`, which is **not part of this re
    (see step c). To see a dry run that would publish, make the template from an older
    installer.**
 
+4. **`osslsigncode` on the build machine** (`brew install osslsigncode`), as step 3 of "With any Cimian repository" says: the signature step of the download recipe needs it, and without it
+   every run stops, also a dry run.
+
 ## b. Make the override INTO THE WINDOWS OVERRIDES FOLDER
 
 First check that no other recipe has the same name. AutoPkg takes the first match
@@ -264,8 +305,8 @@ folder, and a nightly script that runs every override there would run it too.**
 The command takes the recipe's name, `GoogleDrive.pcman`, not a path. Expected (not
 run for this recipe): it writes `<the Windows overrides folder>/GoogleDrive.pcman.recipe`
 with the identifier `local.pcman.GoogleDrive` and the trust information of the two
-recipes and of the two processors that are not part of AutoPkg itself
-(`WindowsExeVersion`, `PcmanImporter`). **Open the written file and read
+recipes and of the three processors that are not part of AutoPkg itself
+(`AuthenticodeVerifier`, `WindowsExeVersion`, `PcmanImporter`). **Open the written file and read
 `ParentRecipe`: it must be `com.github.serrc-techops.pcman.GoogleDrive`**, the identifier of the recipe that the override was made from (AutoPkg writes the identifier of the recipe it found by that name). Another value
 means that AutoPkg found another recipe of the same name.
 
@@ -286,46 +327,51 @@ the code and the rehearsals of the other folders, NOT seen for this recipe, when
 current version is not yet in the repository:
 
     WARNING: DRY RUN. Nothing was written, because pcman_dry_run is on. ...
-    WARNING: the download was NOT verified: no step of the recipe set checksum_verified together with the checksum_sha256 of this file, or signature_verified together with the signature_sha256 of this file. ...
+    Signature verified: GoogleDriveSetup.exe, signed by CN=Google LLC, O=Google LLC, C=US, timestamp ...; SHA-256 ...
     Dry run: the package tool wrote nothing (pcman_dry_run is on):
     Name          Version                   Catalogs    Result
-    googledrive   <the label of the EXE>    Production  dry run, nothing written, NOT verified
+    googledrive   <the label of the EXE>    Production  dry run, nothing written
 
-Before that, the run prints the two lines of the processor (see "The label"). The plan
+Before that, the run prints the two lines of the label processor (see "The label"). The plan
 itself is not printed. The repository is unchanged. If the current version is in the
 repository already (the template was made from it), the line is `Nothing new: ... is in
 the repository already. Nothing was written.` instead. That is correct.
 
-## d. Switch a real run on (NOT YET: see the second paragraph at the top)
+## d. Switch a real run on
 
-A real run of this recipe is refused. `pcman_dry_run` set to false is not enough:
+The signature step verifies the download, so one line in the override is enough:
+
+    /usr/libexec/PlistBuddy -c 'Add :Input:pcman_dry_run bool false' \
+        <the Windows overrides folder>/GoogleDrive.pcman.recipe
+    autopkg verify-trust-info --override-dir=<the Windows overrides folder> <the Windows overrides folder>/GoogleDrive.pcman.recipe
+
+A change of the `Input` does not break trust (rehearsed with 7-Zip). Do not use `-k`
+instead: on the command line it applies to every recipe of that run.
+
+**Without the signature step** (a copy of the recipe without it, for example when Google
+signs with another certificate) a real run is refused, because no step verified the file:
 
     The download was not verified: no step of the recipe set checksum_verified together
     with the checksum_sha256 of this file, or signature_verified together with the
     signature_sha256 of this file. Nothing was published. Publish by hand after checking
     the file, or set pcman_allow_unverified to true in the override.
 
-**The right way for now: import by hand.** A person checks the file first. The command
-is the same for every new version. It uses the template, so it makes no second item:
+Then import by hand after a person has checked the file (the command is the same for every
+new version; it uses the template, so it makes no second item):
 
     pcman import <the file> --template googledrive --version <the label>
 
 The label of an EXE is needed: the package tool never takes it from the file (see "The
-label"). Then `pcman catalogs` (step e.3).
-
-**Only after the signature check exists, or when a person has decided to accept an
-unverified download:** the override allows it. Both lines are needed.
+label"). Then `pcman catalogs` (step e.3). **Only when a person has decided to accept an
+unverified download** the override allows it. Both lines are needed:
 
     /usr/libexec/PlistBuddy -c 'Add :Input:pcman_dry_run bool false' \
         <the Windows overrides folder>/GoogleDrive.pcman.recipe
     /usr/libexec/PlistBuddy -c 'Add :Input:pcman_allow_unverified bool true' \
         <the Windows overrides folder>/GoogleDrive.pcman.recipe
-    autopkg verify-trust-info --override-dir=<the Windows overrides folder> <the Windows overrides folder>/GoogleDrive.pcman.recipe
 
-A change of the `Input` does not break trust (rehearsed with 7-Zip). Do not use `-k`
-instead: on the command line it applies to every recipe of that run. A run then prints
-`WARNING: published WITHOUT a verified download ...` at any verbosity, and the report's
-row says `published, NOT verified`.
+A run of an unverified download then prints `WARNING: published WITHOUT a verified download ...`
+at any verbosity, and the report's row says `published, NOT verified`.
 
 ## e. The real run, the catalogs, the second run
 
@@ -333,12 +379,11 @@ row says `published, NOT verified`.
 
        autopkg run --override-dir=<the Windows overrides folder> <the Windows overrides folder>/GoogleDrive.pcman.recipe
 
-   Only after both lines of step d. Expected: `Published googledrive ...`, the warning
-   `published WITHOUT a verified download`, and the table
+   Expected (not run): `Published googledrive ...` and the table
 
        The following versions were published by the package tool:
        Name          Version                   Catalogs    Result
-       googledrive   <the label of the EXE>    Production  published, NOT verified
+       googledrive   <the label of the EXE>    Production  published
 
    The repository then has the installer under `pkgs/` and its pkginfo under
    `pkgsinfo/`. The item file of the template is not changed.
@@ -391,7 +436,7 @@ Nothing was written. Mount the share, then run again.
   the file's hash and the label.
 - If the address answers "not found" or "access denied", Google moved the file. Read
   Google's page for Drive in a browser, then correct the recipe.
-- The file is about 290 MB (291173528 bytes on 2026-10-02). The copy to the share is
+- The file is about 280 to 290 MB (291173528 bytes on 2026-10-02, 280797848 bytes on 2026-12-10). The copy to the share is
   the slowest step. The processor waits 30 minutes by default (`pcman_timeout`).
 - The downloader keeps the file under the name of the address, `GoogleDriveSetup.exe`.
   The cache therefore holds one file, replaced by each new download.
@@ -399,8 +444,8 @@ Nothing was written. Mount the share, then run again.
   version of Drive is NOT established. The first dry run shows it.
 - The recipe's `NAME` is `GoogleDrive` and `PCMAN_TEMPLATE` is `googledrive`. Change
   the template name in the override's `Input` (`PCMAN_TEMPLATE`), not in the recipe.
-- `-p` (a local file instead of the download) skips the download. The file is not
-  checked at all; the version is still read from it.
+- `-p` (a local file instead of the download) skips the download. The signature step
+  still checks that file, and the version is still read from it.
 
 ## Tests
 
@@ -409,9 +454,9 @@ From this folder, no AutoPkg and no network needed:
     python3 -m unittest discover -s tests -t tests
 
 They check that both files are property lists, that the Description of both recipes
-and the top of this README say that the download is not verified, that a real run is
-refused, and that nothing was rehearsed and what was fetched, that this README states no
-hash, that every argument is an input that the shared processors declare, that the
+and the top of this README say that the download is verified by its signature and what that
+does not prove, that the signature step has not run under AutoPkg yet, and what was fetched, that this README states no
+hash, that the step is placed and given Google's name and the pinned roots, that every argument is an input that the shared processors declare, that the
 version step comes after the end of the check phase and the cimian recipe passes its
 output as the label, that this README has no `make-override` without `--override-dir`
 and runs no recipe by its identifier, and that nothing site-specific is in the folder.

@@ -3,7 +3,7 @@
 <plist version="1.0">
     <dict>
         <key>Description</key>
-        <string>This download is NOT verified yet: Zoom publishes no hash for the file, and the shared signature check (AuthenticodeVerifier) is not part of this recipe, so nothing proves that the file is what Zoom published. The shared importer therefore refuses a real run of the cimian recipe unless the override sets cimian_allow_unverified to true (pcman_allow_unverified for the package tool's recipe). Downloads the current Zoom Workplace installer for Windows (the 64-bit MSI that Zoom serves at a fixed address) under a file name of its own, because the address has a query string. The recipe never stops on an unchanged download, so a failed import is tried again at the next run. The shared Penn State recipe Zoom64-Win.download is not the parent: it would add a version step that this flow does not need, and a parent outside this repository changes without us.</string>
+        <string>This download is verified by its Authenticode signature, not by a hash: Zoom publishes no hash for the file. After EndOfCheckPhase the shared processor AuthenticodeVerifier checks with osslsigncode that the content of the MSI's streams is what was signed (with the stream MsiDigitalSignatureEx, which is required; the compound file around the streams is not checked, see the README), that the certificate that signed it is Zoom's (CN and O Zoom Communications, Inc., L San Jose, ST California, C US, and no OU), that its chain ends in the pinned root digicert-trusted-root-g4 and the chain of its timestamp in the same pinned root, that the signature has a verified timestamp, and that the CRLs of the signing and the timestamp certificate could be read and do not list them; it then sets signature_verified and signature_sha256, which the importers accept only for the file they import. It does not prove that a release that Zoom itself signed is harmless, only the signing certificate's CRL is read (over HTTP), not the intermediate's, and a new place or name in Zoom's next certificate stops the run until a person updates the recipe. The step needs osslsigncode and HTTP access to the CRL addresses; without them every run stops. The signature step was added on 2026-12-10 and has not run under AutoPkg yet. Downloads the current Zoom Workplace installer for Windows (the 64-bit MSI that Zoom serves at a fixed address) under a file name of its own, because the address has a query string. The recipe never stops on an unchanged download, so a failed import is tried again at the next run. The shared Penn State recipe Zoom64-Win.download is not the parent: it would add a version step that this flow does not need, and a parent outside this repository changes without us.</string>
         <key>Identifier</key>
         <string>com.github.serrc-techops.download.ZoomWorkplaceX64-Win</string>
         <key>Input</key>
@@ -33,6 +33,36 @@
             <dict>
                 <key>Processor</key>
                 <string>EndOfCheckPhase</string>
+            </dict>
+            <dict>
+                <key>Processor</key>
+                <string>com.github.serrc-techops.SharedProcessors/AuthenticodeVerifier</string>
+                <key>Arguments</key>
+                <dict>
+                    <key>pathname</key>
+                    <string>%pathname%</string>
+                    <key>expected_signer</key>
+                    <dict>
+                        <key>CN</key>
+                        <string>Zoom Communications, Inc.</string>
+                        <key>O</key>
+                        <string>Zoom Communications, Inc.</string>
+                        <key>L</key>
+                        <string>San Jose</string>
+                        <key>ST</key>
+                        <string>California</string>
+                        <key>C</key>
+                        <string>US</string>
+                    </dict>
+                    <key>code_signing_roots</key>
+                    <array>
+                        <string>digicert-trusted-root-g4</string>
+                    </array>
+                    <key>timestamp_roots</key>
+                    <array>
+                        <string>digicert-trusted-root-g4</string>
+                    </array>
+                </dict>
             </dict>
         </array>
     </dict>

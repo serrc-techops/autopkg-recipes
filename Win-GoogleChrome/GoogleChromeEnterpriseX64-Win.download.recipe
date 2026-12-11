@@ -3,7 +3,7 @@
 <plist version="1.0">
     <dict>
         <key>Description</key>
-        <string>This download is NOT verified yet: Google publishes no hash for the file, and the shared signature check (AuthenticodeVerifier) is not part of this recipe, so nothing proves that the file is what Google published. The shared importer therefore refuses a real run of the cimian recipe unless the override sets cimian_allow_unverified to true (pcman_allow_unverified for the package tool's recipe). Downloads the current Google Chrome enterprise installer for Windows (the 64-bit MSI that Google serves at a fixed address), kept under the file name of the address. The recipe never stops on an unchanged download, so a failed import is tried again at the next run. It is written for the MSI, so the shared GoogleChrome-Win64 recipe (a download that needs 7z and builds its command from a fixed path) is not its parent.</string>
+        <string>This download is verified by the Authenticode signature of the installer, not by a hash: Google publishes no hash for the file. After EndOfCheckPhase the shared processor AuthenticodeVerifier checks with osslsigncode that the content of the MSI's streams is what was signed (with the stream MsiDigitalSignatureEx, which is required; the compound file around the streams is not checked, see the README), that the certificate that signed it is Google's (CN and O Google LLC, L Mountain View, ST California, C US, and no OU), that its chain and the chain of its timestamp end in the pinned root digicert-trusted-root-g4, that the signature has a verified timestamp, and that the CRLs of the signing and the timestamp certificate could be read and do not list them; it then sets signature_verified and signature_sha256, which the importers accept only for the file they import, the MSI. It does not prove that a release that Google itself signed is harmless, only the signing certificate's CRL is read (over HTTP), not the intermediate's, and a new place in Google's next certificate stops the run until a person updates the recipe. The step needs osslsigncode and HTTP access to the CRL addresses; without them every run stops. The signature step was added on 2026-12-10 and has not run under AutoPkg yet; its facts were read on 2026-12-10 from the file that the recipe downloads. Downloads the current Google Chrome enterprise installer for Windows (the 64-bit MSI that Google serves at a fixed address), kept under the file name of the address. The recipe never stops on an unchanged download, so a failed import is tried again at the next run. It is written for the MSI, so the shared GoogleChrome-Win64 recipe (a download that needs 7z and builds its command from a fixed path) is not its parent.</string>
         <key>Identifier</key>
         <string>com.github.serrc-techops.download.GoogleChromeEnterpriseX64-Win</string>
         <key>Input</key>
@@ -29,6 +29,36 @@
             <dict>
                 <key>Processor</key>
                 <string>EndOfCheckPhase</string>
+            </dict>
+            <dict>
+                <key>Processor</key>
+                <string>com.github.serrc-techops.SharedProcessors/AuthenticodeVerifier</string>
+                <key>Arguments</key>
+                <dict>
+                    <key>pathname</key>
+                    <string>%pathname%</string>
+                    <key>expected_signer</key>
+                    <dict>
+                        <key>CN</key>
+                        <string>Google LLC</string>
+                        <key>O</key>
+                        <string>Google LLC</string>
+                        <key>L</key>
+                        <string>Mountain View</string>
+                        <key>ST</key>
+                        <string>California</string>
+                        <key>C</key>
+                        <string>US</string>
+                    </dict>
+                    <key>code_signing_roots</key>
+                    <array>
+                        <string>digicert-trusted-root-g4</string>
+                    </array>
+                    <key>timestamp_roots</key>
+                    <array>
+                        <string>digicert-trusted-root-g4</string>
+                    </array>
+                </dict>
             </dict>
         </array>
     </dict>

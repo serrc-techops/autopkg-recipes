@@ -2,11 +2,11 @@
 
 A Windows recipe pair: Zoom Workplace, the 64-bit `.msi`.
 
-**Status. The download is NOT verified: Zoom publishes no hash for the file, and the shared signature check (`AuthenticodeVerifier`) is not part of this recipe. Because of this the shared importer REFUSES a real run of this recipe (nothing is published) unless the override sets `pcman_allow_unverified` to true. Do not set it before a signature check is part of this recipe. Until then run the dry run only, and import by hand after a person has checked the file: `pcman import <file> --template zoom` (no `--version` for an MSI). On 2026-10-01 it ran with the real AutoPkg 2.9.0 in a scratch folder up to "Nothing new", against a template of the same version (the download, the dry-run default and the importer ran). In that rehearsal the scratch overrides folder was one of AutoPkg's override folders; on the build machine the Windows overrides folder is not, so every override command here carries `--override-dir`: see the paragraph below. On 2026-10-04, under AutoPkg 2.9.0, the first import (the command of step a.3 below, run with `--no-prompt` and `--build`) made the item `zoom` (an MSI item, version `7.2.48556` read from the MSI, architectures `x64`) in the package tool's repository, in the catalog `Production`. The first import went beside the Chocolatey item `zoom` (version 1.0) without any option of the tool; the Chocolatey item file and its `zoom-1.0` pkginfo remain until a person removes them by hand, and `pcman validate` warns that the item has two versions until then. The override of `Zoom.pcman` (`make-override` with `--override-dir`, `ParentRecipe` right, `verify-trust-info` OK, `pcman_dry_run` false) then ran for real and the importer REFUSED the run with `The download was not verified: no step of the recipe set checksum_verified together with the checksum_sha256 of this file. Nothing was published. ...` (exit 70), which is what an unverified download must get; `pcman_allow_unverified` was not set. The override downloaded the file again about ten minutes after the first import, and its hash was the imported file's. The hand-import form `pcman import <file> --template zoom --no-prompt --if-new --dry-run` printed `Nothing new: zoom <version> exists already ...` with exit 3. `pcman catalogs` ran once for all the new items together (2026-10-04): the tool's configured command ran `makecatalogs` on the repository's server, with exit 0, and wrote the catalogs `All` and `Production`, 106 items each. The silent install is the client's (`/qn /norestart` for an MSI) and was NOT tested on a PC. Still NOT established after those runs: that the MSI installs silently on a PC; any install; that a new release has the same upgrade code as the template.**
+**Status. The download is verified by its signature, not by a hash (Zoom publishes none for the file): the step `AuthenticodeVerifier` checks that the MSI carries a valid, timestamped Authenticode signature of Zoom Communications, Inc. (see "What protects, and what does not"), and the importers then accept a real run. The signature step was added on 2026-12-10 and has not run under AutoPkg yet. Everything below that names a run (2026-10-01, 2026-10-04) ran BEFORE the signature step existed, when nothing verified the download. On 2026-10-01 it ran with the real AutoPkg 2.9.0 in a scratch folder up to "Nothing new", against a template of the same version (the download, the dry-run default and the importer ran). In that rehearsal the scratch overrides folder was one of AutoPkg's override folders; on the build machine the Windows overrides folder is not, so every override command here carries `--override-dir`: see the paragraph below. On 2026-10-04, under AutoPkg 2.9.0, the first import (the command of step a.3 below, run with `--no-prompt` and `--build`) made the item `zoom` (an MSI item, version `7.2.48556` read from the MSI, architectures `x64`) in the package tool's repository, in the catalog `Production`. The first import went beside the Chocolatey item `zoom` (version 1.0) without any option of the tool; the Chocolatey item file and its `zoom-1.0` pkginfo remain until a person removes them by hand, and `pcman validate` warns that the item has two versions until then. The override of `Zoom.pcman` (`make-override` with `--override-dir`, `ParentRecipe` right, `verify-trust-info` OK, `pcman_dry_run` false) then ran for real and the importer REFUSED the run with `The download was not verified: no step of the recipe set checksum_verified together with the checksum_sha256 of this file. Nothing was published. ...` (exit 70), which is what an unverified download gets (the signature step did not exist yet); `pcman_allow_unverified` was not set. The override downloaded the file again about ten minutes after the first import, and its hash was the imported file's. The hand-import form `pcman import <file> --template zoom --no-prompt --if-new --dry-run` printed `Nothing new: zoom <version> exists already ...` with exit 3. `pcman catalogs` ran once for all the new items together (2026-10-04): the tool's configured command ran `makecatalogs` on the repository's server, with exit 0, and wrote the catalogs `All` and `Production`, 106 items each. The silent install is the client's (`/qn /norestart` for an MSI) and was NOT tested on a PC. Still NOT established after those runs: that the MSI installs silently on a PC; any install; that a new release has the same upgrade code as the template.**
 
 | Recipe | Identifier | What it does |
 | --- | --- | --- |
-| `ZoomWorkplaceX64-Win.download.recipe` | `com.github.serrc-techops.download.ZoomWorkplaceX64-Win` | Downloads the Zoom Workplace installer that Zoom serves at a fixed address (the 64-bit MSI). The address has a query string, so the recipe sets a file name that ends in `.msi`. It has no hard check |
+| `ZoomWorkplaceX64-Win.download.recipe` | `com.github.serrc-techops.download.ZoomWorkplaceX64-Win` | Downloads the Zoom Workplace installer that Zoom serves at a fixed address (the 64-bit MSI). The address has a query string, so the recipe sets a file name that ends in `.msi`. Then it checks the MSI's signature (`AuthenticodeVerifier`) |
 | `Zoom.cimian.recipe` | `com.github.serrc-techops.cimian.Zoom` | Parent: the download recipe. Hands the file to `CimianImporter`, which publishes it as a new version of the item into any Cimian repository (a copy of the repository's newest pkginfo of the item, with what belongs to the installer file replaced), or says that nothing is new |
 | `Zoom.pcman.recipe` | `com.github.serrc-techops.pcman.Zoom` | Parent: the download recipe. Hands the file to the package tool (`pcman`), which publishes it as a new version of the template item, or says that nothing is new |
 
@@ -22,11 +22,47 @@ Below, `pcman` stands for
 
 ## What protects, and what does not
 
-Nothing proves that the downloaded file is what Zoom published: there is no vendor
-hash, and the shared signature check (`AuthenticodeVerifier`) is not part of this recipe. The shared importer knows this: no step of
-the recipe sets `checksum_verified` with the hash of the file, so a real run is refused
-before the package tool starts. Two checks of the package tool remain. They do not
-replace a verification.
+Zoom publishes no hash for the file. **The download is verified by its signature.** Right after
+`EndOfCheckPhase` the shared step `AuthenticodeVerifier` (see `../Win-SharedProcessors/README.md`) checks the
+downloaded MSI with `osslsigncode`, and stops the run unless all of this holds:
+
+- the signature covers the content of every stream of the MSI, and through the stream
+  `MsiDigitalSignatureEx` (required) the streams' metadata. The compound file around the streams is not
+  checked: bytes after the last sector, in the unused part of a sector or in an unused directory entry pass
+  (see "An MSI's container is not checked" in the shared README), so the MSI's streams are Zoom's, but
+  not necessarily every byte of the file;
+- the certificate that signed has exactly the subject `CN=Zoom Communications, Inc.`,
+  `O=Zoom Communications, Inc.`, `L=San Jose`, `ST=California`, `C=US`, and no `OU` (compared field by field,
+  exactly, the comma and the final full stop included; the certificate's other fields are not compared). When
+  Zoom's next certificate names another place or spells the name otherwise, the step stops the run until a person
+  has looked and changed the recipe: that is intended;
+- its chain, and the chain of its timestamp, end in the pinned root `digicert-trusted-root-g4` (DigiCert
+  Trusted Root G4);
+- the signature has a timestamp that the tool verified, and the CRL of the signing certificate and of
+  the timestamp's certificate could be read and does not list them.
+
+The step outputs `signature_verified` and `signature_sha256` (the hash of the MSI), and both importers
+accept a real run only when that hash is the hash of the file they import.
+
+**Read on 2026-12-10** with `osslsigncode` 2.x from the file that the recipe downloads (`ZoomInstallerFull-x64.msi`,
+221017600 bytes; not the recipe under AutoPkg, and not the processor): the MSI has the stream
+`MsiDigitalSignatureEx`; the signing time and the timestamp are `2026-10-30 15:32:45 GMT`; the signing
+certificate has the subject above and no `OU`, and was issued by "DigiCert Trusted G4 Code Signing RSA4096
+SHA256 2021 CA1", whose chain ends in DigiCert Trusted Root G4; the timestamp is from "DigiCert SHA256 RSA4096
+Timestamp Responder 2026 1" under "DigiCert Trusted G4 TimeStamping RSA4096 SHA256 2025 CA1", which ends in the
+same root. These are the facts that the recipe's arguments were written from. **The signature step was added on 2026-12-10 and has not run under AutoPkg yet.**
+Nothing here says that the verifier accepted this file: that is seen at the first run.
+
+**What the signature does not prove.** That the release is harmless: a bad release that Zoom itself signed
+passes. That Zoom's key was not stolen before the certificate was revoked. That a certificate revoked within the
+last CRL period is caught (the CRL comes over HTTP, and an older one that is still valid can be handed over). The
+revocation of the intermediate certificate (only the signing certificate's CRL is read). That it is the newest
+release (an older release that Zoom signed passes too; what then happens is the importers' rule, see
+`../Win-SharedProcessors/README.md`). That the file is the one at the address that Zoom documents: a file from
+another address that Zoom signed would pass. **The step needs `osslsigncode`** (`brew install osslsigncode`) and
+HTTP access to the CRL addresses in the certificates (DigiCert's); without either it stops the run, also a dry run.
+
+Two checks of the importers remain beside the signature:
 
 - **The same product.** The package tool refuses an MSI whose upgrade code
   differs from the template's. So another product cannot be published under the
@@ -35,8 +71,8 @@ replace a verification.
   takes the MSI's own ProductVersion and refuses a label that is not the MSI's
   own version.
 
-An MSI of the right product with other content (a changed file of the vendor, or a
-changed download on the way) would pass both checks.
+Without the signature step, an MSI of the right product with other content (a changed file of the vendor, or a
+changed download on the way) would pass both checks. They do not replace a verification.
 
 ## Run every override with `--override-dir`
 
@@ -46,13 +82,13 @@ As an alternative the operator may set the AutoPkg preference `FAIL_RECIPES_WITH
 
 ## With any Cimian repository
 
-This way needs AutoPkg, `msiinfo` (msitools: `brew install msitools`) for the MSI, and nothing of the owner's: no package tool. It uses `Zoom.cimian.recipe` and the processor `CimianImporter` of `../Win-SharedProcessors/` (its README says how the template is chosen, which keys of the pkginfo are replaced, and what a person completes by hand). PyYAML is needed in the Python that runs AutoPkg; AutoPkg's own Python has it.
+This way needs AutoPkg, `msiinfo` (msitools: `brew install msitools`) for the MSI, `osslsigncode` for the signature, and nothing of the owner's: no package tool. It uses `Zoom.cimian.recipe` and the processor `CimianImporter` of `../Win-SharedProcessors/` (its README says how the template is chosen, which keys of the pkginfo are replaced, and what a person completes by hand). PyYAML is needed in the Python that runs AutoPkg; AutoPkg's own Python has it.
 
 An override that was made from this recipe before the recipes were separated from the package tool belongs to the package tool's way: see the paragraph at the start of that section.
 
 **Line numbers.** A file and a line of the Cimian client that this section names (for example `InstallerService.cs:936`) are from `windowsadmins/cimian` at commit `e10498b`, read on 2026-10-04 and not checked against a later version.
 
-**The download of this program is NOT verified** (see the status line above, which speaks of `pcman_allow_unverified` for the package tool's way). For this way the same rule holds with the input `cimian_allow_unverified`: `CimianImporter` REFUSES a real run of a download that no step verified (nothing is published) unless the override sets `cimian_allow_unverified` to true. Do not set it before a verification step exists. A dry run is allowed, and prints a `WARNING: the download was NOT verified` line.
+**The download of this program is verified by its signature** (see the status line and "What protects, and what does not"), so a real run needs only the dry-run switch of step 4. For a run without the signature step (a copy of the recipe without it), `CimianImporter` REFUSES a real run unless the override sets `cimian_allow_unverified` to true; a dry run then prints a `WARNING: the download was NOT verified` line.
 
 ### 1. What must exist first
 
@@ -71,7 +107,9 @@ An override that was made from this recipe before the recipes were separated fro
 
 3. **`msiinfo` on the PATH of the run** (`brew install msitools`): `CimianImporter` reads the MSI's ProductVersion and its two codes with it, and does not parse an MSI itself. A job that `launchd` starts may have no Homebrew on its `PATH`, so the importer looks in `/opt/homebrew/bin` and `/usr/local/bin` too; the input `cimian_path` changes that list. This recipe cannot run without it: its step passes an empty `version` (so that a release tag is not taken for the MSI's own version), and an argument of a step wins over an override's `Input`, so the label can only come from the MSI. The run stops and names the facts that are missing.
 
-4. **The item.** The item's name is the recipe's input `CIMIAN_NAME`, `zoom`. If the repository has an item of that name, its newest pkginfo (by the client's order of versions) is the template: nothing is to be made, and its catalogs, arguments, scripts and checks are carried into the new version. The recipe's `pkginfo` does not change a template: a key that the template lacks is added, a key that the template has with another value keeps the template's, and a NOTE names each (the display name of the recipe does not rename an item that has another). `cimian_pkginfo_wins` set to true in the override lets the recipe's `pkginfo` win instead, for example `pkginfo: {catalogs: [Testing]}` to put new versions into another catalog first. If it has no item of that name, the first real run builds a pkginfo from the recipe's `pkginfo` (the display name) and the inputs, in the catalog `Development`; that pkginfo is then the template of every later version. If the repository has pkginfo files of the item for several architectures, the run stops until the override gives `cimian_architecture` (for example `x64`).
+4. **`osslsigncode`** (`brew install osslsigncode`): the step `AuthenticodeVerifier` of the download recipe checks the signature with it, and looks for it only in `/opt/homebrew/bin` and `/usr/local/bin` (not on the `PATH`; no input names another program). Without it every run stops, also a dry run. It also needs HTTP access to the CRL addresses in the certificates.
+
+5. **The item.** The item's name is the recipe's input `CIMIAN_NAME`, `zoom`. If the repository has an item of that name, its newest pkginfo (by the client's order of versions) is the template: nothing is to be made, and its catalogs, arguments, scripts and checks are carried into the new version. The recipe's `pkginfo` does not change a template: a key that the template lacks is added, a key that the template has with another value keeps the template's, and a NOTE names each (the display name of the recipe does not rename an item that has another). `cimian_pkginfo_wins` set to true in the override lets the recipe's `pkginfo` win instead, for example `pkginfo: {catalogs: [Testing]}` to put new versions into another catalog first. If it has no item of that name, the first real run builds a pkginfo from the recipe's `pkginfo` (the display name) and the inputs, in the catalog `Development`; that pkginfo is then the template of every later version. If the repository has pkginfo files of the item for several architectures, the run stops until the override gives `cimian_architecture` (for example `x64`).
 
    **For an `.msi` nothing needs completing for a silent install:** the client runs `msiexec /i <file> /qn /norestart` itself and then the arguments of the item (`InstallerService.cs:936-948`), so the recipe gives no silent arguments, and `CimianImporter` writes the install check of an MSI (an `installs` entry of type `msi` with the MSI's codes and version). What the MSI's own properties allow (features, per-user or per-machine) is the template's business: give them as `installer: {args: [...]}` in the override's `pkginfo`. An MSI whose upgrade code is not the template's, or that has none where the template's item had one, is refused (Windows Installer does not upgrade across upgrade codes): `cimian_allow_product_change` set to true in the override allows it, with a WARNING.
 
@@ -102,11 +140,11 @@ Expected, also without `-v` (the lines that `CimianImporter` prints, read in its
     Would write <CIMIAN_NAME> <version>: pkgsinfo/<the item's folder>/<CIMIAN_NAME>-<version>.yaml and pkgs/<the item's folder>/<CIMIAN_NAME>-<version>.msi (<size> bytes).
     Template: <CIMIAN_NAME> <the newest version in the repository> (pkgsinfo/<the item's folder>/...).
 
-followed by the NOTE and WARNING lines about what is carried from the template, and at the end the report row with the result `dry run, nothing written`. The plan itself (the pkginfo's text) is not printed. The repository is unchanged. If the repository has this version already, the line is `Nothing new: <CIMIAN_NAME> <version> is in the repository already (it has this version). Nothing was written.` instead. That is correct. If the repository has no item of this name, the second line is `No template: the pkginfo is built from the inputs.`
+before them, with `-v`, the line `Signature verified: ZoomInstallerFull-x64.msi, signed by CN=Zoom Communications, Inc., O=Zoom Communications, Inc., C=US, ...` (read in the code, NOT seen from a run), followed by the NOTE and WARNING lines about what is carried from the template, and at the end the report row with the result `dry run, nothing written`. The plan itself (the pkginfo's text) is not printed. The repository is unchanged. If the repository has this version already, the line is `Nothing new: <CIMIAN_NAME> <version> is in the repository already (it has this version). Nothing was written.` instead. That is correct. If the repository has no item of this name, the second line is `No template: the pkginfo is built from the inputs.`
 
 If the run stops before this, with an error from the download recipe's steps, nothing was written: read the error, and correct the recipe, never the trust information first.
 
-### 4. Switch a real run on (NOT YET: see the status line)
+### 4. Switch a real run on
 
     /usr/libexec/PlistBuddy -c 'Add :Input:cimian_dry_run bool false' \
         <the Windows overrides folder>/Zoom.cimian.recipe
@@ -114,12 +152,12 @@ If the run stops before this, with an error from the download recipe's steps, no
 
 The trust check still reports OK: a change of the `Input` does not break trust. Do not use `-k cimian_dry_run=false` instead: on the command line it applies to every recipe of that run.
 
-**Not yet.** This download has no verification step, so `CimianImporter` refuses the real run below until the override also sets `cimian_allow_unverified` to true, which a person decides only after the file was checked by hand, and which is then written in the override's `Input`, never in the recipe:
+That one line is enough: the signature step verifies the download. **Only when the signature step cannot be used** (for example when Zoom signs with another certificate and a person has checked the file by hand) may the override also set `cimian_allow_unverified` to true, and then the step must be taken out of a copy of the recipe, because it stops the run first. That is a person's decision, written in the override's `Input`, never in the recipe:
 
     /usr/libexec/PlistBuddy -c 'Add :Input:cimian_allow_unverified bool true' \
         <the Windows overrides folder>/Zoom.cimian.recipe
 
-With it the run prints `WARNING: published WITHOUT a verified download` and the report row says `published, NOT verified`.
+With it a run of an unverified download prints `WARNING: published WITHOUT a verified download` and the report row says `published, NOT verified`.
 
 ### 5. The real run, the catalogs, the second run
 
@@ -174,7 +212,7 @@ This way needs the owner's package tool, `pcman`, which is **not part of this re
    Write the values as strings. The repository is not a setting here: the package
    tool's own configuration says where it is. The repository must be reachable
    (the share mounted). For an MSI the package tool needs `msiinfo` (the processor
-   looks for it in its default `PATH`, which has the Homebrew folders).
+   looks for it in its default `PATH`, which has the Homebrew folders). The signature step needs `osslsigncode` (`brew install osslsigncode`), which it looks for only in `/opt/homebrew/bin` and `/usr/local/bin`.
 
 3. **The template item, made once by a first import**, so that its pkginfo and
    installer are in the repository. The template keeps the name of the item that
@@ -226,50 +264,51 @@ override. The recipe itself never leaves the dry run, so the real run of step e
 would never happen.
 
 Expected, also without `-v`, when the current version is not yet in the
-repository (the lines of the 7-Zip rehearsal, with this program's name; the
-version is the MSI's own):
+repository (the lines of the 7-Zip rehearsal, with this program's name, and without
+its warning about an unverified download, which this recipe's signature step answers; the
+version is the MSI's own; NOT seen from a run of this recipe):
 
     WARNING: DRY RUN. Nothing was written, because pcman_dry_run is on. ...
-    WARNING: the download was NOT verified: no step of the recipe set checksum_verified together with the checksum_sha256 of this file, or signature_verified together with the signature_sha256 of this file. ...
     Dry run: the package tool wrote nothing (pcman_dry_run is on):
     Name   Version  Catalogs    Result
-    zoom   7.2.48556  Production  dry run, nothing written, NOT verified
+    zoom   7.2.48556  Production  dry run, nothing written
 
 The plan itself is not printed. The repository is unchanged. If the current
 version is in the repository already (the template was made from it), the line is
 `Nothing new: ... is in the repository already. Nothing was written.` instead.
 That is correct.
 
-## d. Switch a real run on (NOT YET: see the status line)
+## d. Switch a real run on
 
-A real run of this recipe is refused. `pcman_dry_run` set to false is not enough:
+The signature step verifies the download, so one line in the override is enough:
+
+    /usr/libexec/PlistBuddy -c 'Add :Input:pcman_dry_run bool false' \
+        <the Windows overrides folder>/Zoom.pcman.recipe
+    autopkg verify-trust-info --override-dir=<the Windows overrides folder> <the Windows overrides folder>/Zoom.pcman.recipe
+
+A change of the `Input` does not break trust (rehearsed with 7-Zip). Do not use `-k`
+instead: on the command line it applies to every recipe of that run.
+
+**Without the signature step** (a copy of the recipe without it, for example when Zoom
+signs with another certificate) a real run is refused, because no step verified the file:
 
     The download was not verified: no step of the recipe set checksum_verified together
     with the checksum_sha256 of this file, or signature_verified together with the
     signature_sha256 of this file. Nothing was published. Publish by hand after checking
     the file, or set pcman_allow_unverified to true in the override.
 
-**The right way for now: import by hand.** A person checks the file first. The command
-is the same for every new version. It uses the template, so it makes no second item:
-
-    pcman import <the file> --template zoom
-
-Do not add `--version` for an MSI: the package tool takes the MSI's own version. Then
-`pcman catalogs` (step e.3).
-
-**Only after the signature check exists, or when a person has decided to accept an
-unverified download:** the override allows it. Both lines are needed.
+Then import by hand after a person has checked the file (`pcman import <the file> --template
+zoom`; no `--version` for an MSI, the package tool takes the MSI's own version; then
+`pcman catalogs`), or, when a person has decided to accept an unverified download, the
+override allows it. **Only when the signature step cannot be used:** both lines are needed:
 
     /usr/libexec/PlistBuddy -c 'Add :Input:pcman_dry_run bool false' \
         <the Windows overrides folder>/Zoom.pcman.recipe
     /usr/libexec/PlistBuddy -c 'Add :Input:pcman_allow_unverified bool true' \
         <the Windows overrides folder>/Zoom.pcman.recipe
-    autopkg verify-trust-info --override-dir=<the Windows overrides folder> <the Windows overrides folder>/Zoom.pcman.recipe
 
-A change of the `Input` does not break trust (rehearsed with 7-Zip). Do not use `-k`
-instead: on the command line it applies to every recipe of that run. A run then prints
-`WARNING: published WITHOUT a verified download ...` at any verbosity, and the report's
-row says `published, NOT verified`.
+A run then prints `WARNING: published WITHOUT a verified download ...` at any
+verbosity, and the report's row says `published, NOT verified`.
 
 ## e. The real run, the catalogs, the second run
 
@@ -277,12 +316,11 @@ row says `published, NOT verified`.
 
        autopkg run --override-dir=<the Windows overrides folder> <the Windows overrides folder>/Zoom.pcman.recipe
 
-   Only after both lines of step d. Expected: `Published zoom ...`, the warning
-   `published WITHOUT a verified download`, and the table
+   Expected (NOT seen from a run of this recipe): `Published zoom ...` and the table
 
        The following versions were published by the package tool:
        Name   Version  Catalogs    Result
-       zoom   7.2.48556  Production  published, NOT verified
+       zoom   7.2.48556  Production  published
 
    The repository then has the MSI under `pkgs/` and its pkginfo under
    `pkgsinfo/`. The item file of the template is not changed.
@@ -333,8 +371,7 @@ Nothing was written. Mount the share, then run again.
   processor waits 30 minutes by default (`pcman_timeout`).
 - The recipe's `NAME` is `Zoom` and `PCMAN_TEMPLATE` is `zoom`. Change
   the template name in the override's `Input` (`PCMAN_TEMPLATE`), not in the recipe.
-- `-p` (a local file instead of the download) skips the download. The file is not
-  checked at all.
+- `-p` (a local file instead of the download) skips the download. The signature step still checks the file.
 
 ## Tests
 
@@ -342,9 +379,10 @@ From this folder, no AutoPkg and no network needed:
 
     python3 -m unittest discover -s tests -t tests
 
-They check that both files are property lists, that the Description of both recipes
-and the top of this README say that the download is not verified and that a real run is
-refused, that this README states no hash, that every
+They check that the files are property lists, that the signature step is in the download recipe after
+`EndOfCheckPhase`, on the downloaded file, with Zoom's name and a pinned root, that the Description of the
+recipes and the top of this README say how the download is verified and what that does not prove, that the
+sentence that the step has not run under AutoPkg yet is there, that this README states no hash, that every
 argument is an input that the shared processor declares, that no recipe sets
 `pcman_version` for an MSI, that this README has no `make-override` without
 `--override-dir` and runs no recipe by its identifier, and that nothing
