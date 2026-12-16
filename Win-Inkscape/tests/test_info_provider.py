@@ -1,9 +1,9 @@
 """Tests of InkscapeInfoProvider: every branch. No test uses the network:
 fetch_location(), fetch_text() or open_request() is replaced.
 
-The two page excerpts (download_page_excerpt.html and gallery_page_excerpt.html)
-were written by hand from the real pages of 2026-10-02: the real link lines,
-with everything else cut. They were not saved from the pages. The hash lines
+The page excerpt (download_page_excerpt.html) was written by hand from the real
+page of 2026-10-02: the real link lines, with everything else cut. It was not
+saved from the page. The hash lines
 here are written by hand in the format of the real file (64 hex digits, two
 spaces, the file name, a new line): the digits are made up, not the hash of any
 file. The real site was read on 2026-10-02 by the person who wrote the
@@ -29,7 +29,6 @@ import InkscapeInfoProvider as provider  # noqa: E402
 
 PROVIDER = provider.InkscapeInfoProvider
 DL_EXCERPT = os.path.join(TESTS_DIR, "download_page_excerpt.html")
-ITEM_EXCERPT = os.path.join(TESTS_DIR, "gallery_page_excerpt.html")
 # Made-up digits, not the hash of any file.
 HEX_A = "0123456789abcdef" * 4
 HEX_B = "fedcba9876543210" * 4
@@ -48,7 +47,6 @@ SIG_URL = "https://media.inkscape.org/media/resources/sigs/" + SIG_NAME
 RELEASE_URL = "https://inkscape.org/release/"
 RELEASE_LOCATION = "https://inkscape.org/release/inkscape-1.4.4/"
 DL_URL = "https://inkscape.org/release/inkscape-1.4.4/windows/64-bit/msi/dl/"
-ITEM_URL = "https://inkscape.org/gallery/item/59504/"
 MEDIA_URL = "https://media.inkscape.org/dl/resources/file/" + FILE_NAME
 
 
@@ -105,8 +103,7 @@ def normal_answers(version=VERSION, item_id=ITEM_ID, sha256=HEX_A):
     sig = "https://media.inkscape.org/media/resources/sigs/%s.msi_PujJ1ID.sha256" % hashed[:-4]
     return {
         RELEASE_URL: "https://inkscape.org/release/inkscape-%s/" % version,
-        "https://inkscape.org/release/inkscape-%s/windows/64-bit/msi/dl/" % version: page_of(gallery_link(item_id, name)),
-        "https://inkscape.org/gallery/item/%s/" % item_id: page_of(gallery_link(item_id, name), sig),
+        "https://inkscape.org/release/inkscape-%s/windows/64-bit/msi/dl/" % version: page_of(gallery_link(item_id, name), sig),
         sig: hash_line(sha256, hashed),
     }
 
@@ -122,24 +119,20 @@ class FakeResponse(io.BytesIO):
 
 
 class ExcerptTests(unittest.TestCase):
-    """The two excerpts that were written by hand."""
+    """The excerpt that was written by hand."""
 
     def setUp(self):
         with open(DL_EXCERPT, "r", encoding="utf-8") as handle:
             self.dl_page = handle.read()
-        with open(ITEM_EXCERPT, "r", encoding="utf-8") as handle:
-            self.item_page = handle.read()
 
-    def test_the_first_line_of_each_says_it_was_written_by_hand(self):
-        for page in (self.dl_page, self.item_page):
-            first = page.splitlines()[0]
-            self.assertIn("Written by hand from the real page of 2026-10-02", first)
-            self.assertIn("the real link lines, with everything else cut", first)
-            self.assertIn("Not saved from the page", first)
+    def test_the_first_line_says_it_was_written_by_hand(self):
+        first = self.dl_page.splitlines()[0]
+        self.assertIn("Written by hand from the real page of 2026-10-02", first)
+        self.assertIn("the real link lines, with everything else cut", first)
+        self.assertIn("Not saved from the page", first)
 
-    def test_the_excerpts_are_small(self):
+    def test_the_excerpt_is_small(self):
         self.assertLess(len(self.dl_page), 4000)
-        self.assertLess(len(self.item_page), 4000)
 
     def test_the_one_gallery_link_is_found_among_the_other_links(self):
         self.assertEqual(provider.find_download_link(self.dl_page, VERSION), (ITEM_ID, FILE_NAME))
@@ -149,17 +142,14 @@ class ExcerptTests(unittest.TestCase):
         self.assertIn('href="/de/release/', self.dl_page)
         self.assertEqual(len(provider.links_of(self.dl_page)), 5)
 
-    def test_the_gallery_page_has_the_gallery_link_twice_and_one_hash_link(self):
-        links = provider.links_of(self.item_page)
-        self.assertEqual(links.count(gallery_link()), 2)
-        self.assertEqual(provider.find_hash_link(self.item_page), SIG_URL)
-        self.assertIn("/de/gallery/item/59504/", links)
+    def test_the_download_page_has_one_hash_link(self):
+        self.assertEqual(provider.links_of(self.dl_page).count(SIG_URL), 1)
+        self.assertEqual(provider.find_hash_link(self.dl_page), SIG_URL)
 
     def test_the_processor_gives_the_media_address_the_version_and_the_hash(self):
         answers = {
             RELEASE_URL: RELEASE_LOCATION,
             DL_URL: self.dl_page,
-            ITEM_URL: self.item_page,
             SIG_URL: hash_line(HEX_A),
         }
         processor, messages, server = run_with(answers)
@@ -190,6 +180,13 @@ class ReleaseLocationTests(unittest.TestCase):
         self.assertEqual(provider.parse_release_location("https://inkscape.org/release/inkscape-1.5/"), "1.5")
         self.assertEqual(provider.parse_release_location("https://inkscape.org/release/inkscape-%s/" % FOUR_NUMBERS), FOUR_NUMBERS)
 
+    def test_one_language_part_before_release_is_accepted_and_not_used(self):
+        # The site's cache can hand out the redirect it made for a visitor of another language.
+        for language in ("ru", "de", "pt-br", "zh-hans", "zh-hant", "ast"):
+            with self.subTest(language=language):
+                location = "https://inkscape.org/%s/release/inkscape-1.4.4/" % language
+                self.assertEqual(provider.parse_release_location(location), "1.4.4")
+
     def test_a_location_that_is_not_the_expected_address_is_an_error(self):
         for location in (
             "http://inkscape.org/release/inkscape-1.4.4/",            # not https
@@ -202,7 +199,19 @@ class ReleaseLocationTests(unittest.TestCase):
             "https://inkscape.org/release/inkscape-1.4.4",            # no closing slash
             "https://inkscape.org/release/inkscape-1.4.4/windows/",
             "https://inkscape.org/release/inkscape-1.4.4//",
-            "https://inkscape.org/de/release/inkscape-1.4.4/",
+            "https://inkscape.org/de/fr/release/inkscape-1.4.4/",   # two parts before /release/
+            "https://inkscape.org/DE/release/inkscape-1.4.4/",
+            "https://inkscape.org/d/release/inkscape-1.4.4/",
+            "https://inkscape.org/news/release/inkscape-1.4.4/",    # four letters: not the form of a language
+            "https://inkscape.org/pt-b/release/inkscape-1.4.4/",
+            "https://inkscape.org/zh-hansx/release/inkscape-1.4.4/",
+            "https://inkscape.org/pt-BR/release/inkscape-1.4.4/",
+            "https://inkscape.org/es-419/release/inkscape-1.4.4/",
+            "https://inkscape.org/zh-hans-cn/release/inkscape-1.4.4/",
+            "https://inkscape.org/de-/release/inkscape-1.4.4/",
+            "https://inkscape.org/de/../release/inkscape-1.4.4/",
+            "https://inkscape.org//release/inkscape-1.4.4/",
+            "https://inkscape.org/de/release/inkscape-1.4.4/windows/",
             "https://inkscape.org/release/inkscape-1.4.4/?x=1",
             "https://inkscape.org/release/inkscape-1.4.4/#x",
             "https://inkscape.org/release/Inkscape-1.4.4/",
@@ -222,7 +231,6 @@ class ReleaseLocationTests(unittest.TestCase):
 class NameAndAddressTests(unittest.TestCase):
     def test_the_addresses(self):
         self.assertEqual(provider.dl_page_url("1.4.4", "64-bit"), DL_URL)
-        self.assertEqual(provider.item_page_url("59504"), ITEM_URL)
         self.assertEqual(provider.media_url(FILE_NAME), MEDIA_URL)
 
     def test_an_address_is_not_built_from_something_that_is_not_a_version_or_an_architecture(self):
@@ -232,12 +240,6 @@ class NameAndAddressTests(unittest.TestCase):
             with self.subTest(version=version, architecture=architecture):
                 with self.assertRaises(ValueError):
                     provider.dl_page_url(version, architecture)
-
-    def test_an_item_number_is_digits_only(self):
-        for value in ("", "59504/", "../1", "a", "5 9", None, 59504, "59504\n"):
-            with self.subTest(value=value):
-                with self.assertRaises(ValueError):
-                    provider.item_page_url(value)
 
     def test_a_media_address_is_built_only_for_the_name_of_an_msi(self):
         for name in ("", "x.exe", "../x.msi", "a/b.msi", "a b.msi", "x.msi?y=1", "x.msi/", None, "x.MSI"):
@@ -485,7 +487,8 @@ class MainTests(unittest.TestCase):
                          "https://media.inkscape.org/dl/resources/file/inkscape-1.5_2026-05-05_dcaf3e7-x64.signed_xMx7DJV.msi")
         self.assertEqual(processor.env["expected_sha256"], HEX_B)
         self.assertEqual(server.calls[1][0], "https://inkscape.org/release/inkscape-1.5/windows/64-bit/msi/dl/")
-        self.assertEqual(server.calls[2][0], "https://inkscape.org/gallery/item/61000/")
+        self.assertEqual(server.calls[2][0],
+                         "https://media.inkscape.org/media/resources/sigs/inkscape-1.5_2026-05-05_dcaf3e7-x64.signed.msi_PujJ1ID.sha256")
 
     def test_the_file_is_never_fetched_and_the_url_is_the_media_address_not_the_gallery_one(self):
         processor, _, server = run_with(normal_answers())
@@ -543,13 +546,17 @@ class MainTests(unittest.TestCase):
         _, _, server = run_with(normal_answers())
         self.assertEqual(server.calls[0], (RELEASE_URL, None, "the current release"))
         self.assertEqual(server.calls[1][1:], (provider.MAX_PAGE_BYTES, "the download page"))
-        self.assertEqual(server.calls[2][1:], (provider.MAX_PAGE_BYTES, "the gallery page of the file"))
-        self.assertEqual(server.calls[3][1:], (provider.MAX_HASH_FILE_BYTES, "the hash file"))
-        self.assertEqual(len(server.calls), 4)
+        self.assertEqual(server.calls[2][1:], (provider.MAX_HASH_FILE_BYTES, "the hash file"))
+        self.assertEqual(len(server.calls), 3)
 
-    def test_the_hash_file_is_the_one_the_gallery_page_links(self):
+    def test_the_hash_file_is_the_one_the_download_page_links(self):
         _, _, server = run_with(normal_answers())
-        self.assertEqual(server.calls[3][0], SIG_URL)
+        self.assertEqual(server.calls[2][0], SIG_URL)
+
+    def test_the_gallery_page_of_the_file_is_never_asked_for(self):
+        _, _, server = run_with(normal_answers())
+        for url, _, _ in server.calls:
+            self.assertNotIn("/gallery/", url)
 
     def failing(self, answers):
         processor, _ = new_processor(PROVIDER, {})
@@ -574,13 +581,24 @@ class MainTests(unittest.TestCase):
             with self.subTest(page=page[:30]):
                 self.assertIn("Inkscape download page:", self.failing(answers))
 
-    def test_a_gallery_page_that_is_not_what_is_expected_is_an_error_and_sets_no_output(self):
-        for page in ("", "<html>Maintenance</html>", page_of(SIG_URL, SIG_URL.replace("PujJ1ID", "Other1")),
-                     page_of("http://media.inkscape.org/media/resources/sigs/" + SIG_NAME)):
+    def test_a_download_page_whose_hash_link_is_not_what_is_expected_is_an_error_and_sets_no_output(self):
+        for page, reason in (
+            (page_of(gallery_link()), "no link to a .sha256 file"),
+            (page_of(gallery_link(), SIG_URL, SIG_URL.replace("PujJ1ID", "Other1")), "2 different links to a .sha256 file"),
+            (page_of(gallery_link(), "http://media.inkscape.org/media/resources/sigs/" + SIG_NAME), "is not https://"),
+        ):
             answers = normal_answers()
-            answers[ITEM_URL] = page
-            with self.subTest(page=page[:30]):
-                self.assertIn("Inkscape gallery page:", self.failing(answers))
+            answers[DL_URL] = page
+            server = Server(answers)
+            processor, _ = new_processor(PROVIDER, {})
+            with self.subTest(reason=reason):
+                with patched(server):
+                    with self.assertRaises(ProcessorError) as caught:
+                        processor.main()
+                self.assertIn("Inkscape download page:", str(caught.exception))
+                self.assertIn(reason, str(caught.exception))
+                self.assertEqual(len(server.calls), 2)  # no hash file is asked for
+                self.assertNotIn("url", processor.env)
 
     def test_a_hash_file_that_is_not_what_is_expected_is_an_error_and_sets_no_output(self):
         for text in ("", "<html>Not Found</html>", hash_line(name=FILE_NAME), hash_line(gap=" "),
@@ -591,7 +609,7 @@ class MainTests(unittest.TestCase):
                 self.assertIn("Inkscape hash file:", self.failing(answers))
 
     def test_a_failure_of_a_request_does_not_leave_a_half_answer_and_asks_for_nothing_more(self):
-        order = [RELEASE_URL, DL_URL, ITEM_URL, SIG_URL]
+        order = [RELEASE_URL, DL_URL, SIG_URL]
         for index, url in enumerate(order):
             answers = normal_answers()
             answers[url] = ProcessorError("the server said no")
@@ -621,7 +639,7 @@ class FetchLocationTests(unittest.TestCase):
             if error is not None:
                 raise error
             return response
-        with mock.patch.object(provider, "open_request", side_effect=opener):
+        with mock.patch.object(provider, "open_request", side_effect=opener), mock.patch.object(provider, "wait"):
             return provider.fetch_location(url or self.URL, "the thing")
 
     def redirect(self, code, location, url=None):
@@ -692,7 +710,7 @@ class FetchTests(unittest.TestCase):
             if error is not None:
                 raise error
             return FakeResponse(body)
-        with mock.patch.object(provider, "open_request", side_effect=opener):
+        with mock.patch.object(provider, "open_request", side_effect=opener), mock.patch.object(provider, "wait"):
             return provider.fetch_text(url or self.URL, max_bytes, "the thing")
 
     def test_the_text_is_returned_and_the_request_is_plain(self):
@@ -704,7 +722,7 @@ class FetchTests(unittest.TestCase):
         self.assertFalse(self.request.has_header("Authorization"))
 
     def test_both_fixed_hosts_are_allowed(self):
-        self.assertEqual(self.fetch_with(body=b"x", url=ITEM_URL), "x")
+        self.assertEqual(self.fetch_with(body=b"x", url=DL_URL), "x")
         self.assertEqual(self.fetch_with(body=b"x", url=SIG_URL), "x")
 
     def test_an_address_outside_the_fixed_hosts_is_refused_before_any_request(self):
@@ -814,6 +832,100 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(provider.MAX_PAGE_BYTES, 256 * 1024)
         self.assertEqual(provider.MAX_HASH_FILE_BYTES, 4 * 1024)
         self.assertEqual(provider.FETCH_TIMEOUT_SECONDS, 120)
+
+
+
+class RetryTests(unittest.TestCase):
+    URL = provider.RELEASE_URL
+
+    def run_with(self, results):
+        """open_with_retries() against an opener that gives the results in turn
+        (an exception is raised, anything else returned). Returns (the result or
+        the exception, the pauses, the number of attempts)."""
+        results = list(results)
+        attempts = []
+
+        def opener(request):
+            attempts.append(request)
+            result = results.pop(0)
+            if isinstance(result, BaseException):
+                raise result
+            return result
+        pauses = []
+        with mock.patch.object(provider, "open_request", side_effect=opener), \
+                mock.patch.object(provider, "wait", side_effect=pauses.append):
+            try:
+                outcome = provider.open_with_retries("the request")
+            except Exception as err:  # noqa: BLE001  (the test looks at whatever was raised)
+                outcome = err
+        self.assertEqual(set(attempts), {"the request"})
+        return outcome, pauses, len(attempts)
+
+    def http_error(self, code):
+        error = urllib.error.HTTPError(self.URL, code, "reason", {}, io.BytesIO(b""))
+        self.addCleanup(error.close)
+        return error
+
+    def test_a_first_answer_is_returned_without_a_pause(self):
+        outcome, pauses, attempts = self.run_with(["answer"])
+        self.assertEqual((outcome, pauses, attempts), ("answer", [], 1))
+
+    def test_a_busy_server_is_asked_again_after_each_pause(self):
+        for code in (500, 502, 503, 504):
+            with self.subTest(code=code):
+                first, second = self.http_error(code), self.http_error(code)
+                outcome, pauses, attempts = self.run_with([first, second, "answer"])
+                self.assertEqual((outcome, pauses, attempts), ("answer", [20, 60], 3))
+                self.assertTrue(first.fp is None or first.fp.closed)
+                self.assertTrue(second.fp is None or second.fp.closed)
+
+    def test_no_answer_is_asked_again(self):
+        for error in (urllib.error.URLError("no route"), TimeoutError("timed out"), OSError("reset"),
+                      provider.http.client.BadStatusLine("garbage")):
+            with self.subTest(error=type(error).__name__):
+                outcome, pauses, attempts = self.run_with([error, "answer"])
+                self.assertEqual((outcome, pauses, attempts), ("answer", [20], 2))
+
+    def test_the_last_error_reaches_the_caller_after_four_attempts(self):
+        last = self.http_error(503)
+        outcome, pauses, attempts = self.run_with([self.http_error(502), OSError("reset"), self.http_error(503), last])
+        self.assertIs(outcome, last)
+        self.assertEqual((pauses, attempts), ([20, 60, 120], 4))
+        self.assertFalse(last.fp.closed)  # the caller reads and closes it
+
+    def test_any_other_answer_is_not_asked_for_twice(self):
+        for code in (301, 302, 304, 400, 403, 404, 429, 501, 505, 507, 511):
+            with self.subTest(code=code):
+                error = self.http_error(code)
+                outcome, pauses, attempts = self.run_with([error])
+                self.assertIs(outcome, error)
+                self.assertEqual((pauses, attempts), ([], 1))
+
+    def test_an_error_that_is_not_of_the_network_is_not_asked_for_twice(self):
+        error = ValueError("bad url")
+        outcome, pauses, attempts = self.run_with([error])
+        self.assertIs(outcome, error)
+        self.assertEqual((pauses, attempts), ([], 1))
+
+    def test_the_pauses_are_the_ones_of_the_design(self):
+        self.assertEqual(provider.RETRY_WAITS_SECONDS, (20, 60, 120))
+        self.assertEqual(provider.RETRY_STATUS_CODES, (500, 502, 503, 504))
+
+    def test_wait_sleeps(self):
+        with mock.patch.object(provider.time, "sleep") as sleep:
+            provider.wait(7)
+        sleep.assert_called_once_with(7)
+
+    def test_both_fetches_go_through_the_retries(self):
+        redirect = urllib.error.HTTPError(self.URL, 302, "Found", {"Location": RELEASE_LOCATION}, io.BytesIO(b""))
+        with mock.patch.object(provider, "open_request", side_effect=[self.http_error(502), redirect]), \
+                mock.patch.object(provider, "wait") as pause:
+            self.assertEqual(provider.fetch_location(self.URL, "the thing"), RELEASE_LOCATION)
+        pause.assert_called_once_with(20)
+        with mock.patch.object(provider, "open_request", side_effect=[self.http_error(503), FakeResponse(b"text")]), \
+                mock.patch.object(provider, "wait") as pause:
+            self.assertEqual(provider.fetch_text(self.URL, 100, "the thing"), "text")
+        pause.assert_called_once_with(20)
 
 
 if __name__ == "__main__":

@@ -6,28 +6,31 @@ A Windows recipe pair: Inkscape, the 64-bit `.msi`, the current release from the
 
 | Recipe | Identifier | What it does |
 | --- | --- | --- |
-| `Inkscape-Win.download.recipe` | `com.github.serrc-techops.download.Inkscape-Win` | Reads the project's current-release redirect, the release's download page and the file's gallery page, downloads the MSI from the media server, and stops when the file does not match the SHA-256 in the publisher's hash file |
+| `Inkscape-Win.download.recipe` | `com.github.serrc-techops.download.Inkscape-Win` | Reads the project's current-release redirect and the release's download page, downloads the MSI from the media server, and stops when the file does not match the SHA-256 in the publisher's hash file |
 | `Inkscape.cimian.recipe` | `com.github.serrc-techops.cimian.Inkscape` | Parent: the download recipe. Hands the file to `CimianImporter`, which publishes it as a new version of the item into any Cimian repository (a copy of the repository's newest pkginfo of the item, with what belongs to the installer file replaced), or says that nothing is new |
 | `Inkscape.pcman.recipe` | `com.github.serrc-techops.pcman.Inkscape` | Parent: the download recipe. Hands the file to the package tool (`pcman`), which publishes it as a new version of the template item, or says that nothing is new |
 
 **Three recipes.** The download recipe is the parent of both of the others. `Inkscape.cimian.recipe` is for any Cimian repository: its last step is `CimianImporter`, and no other tool is needed. `Inkscape.pcman.recipe` is the package tool's way, with `PcmanImporter`: it is what the `.cimian.recipe` was before the processors were separated from the package tool. The section "With any Cimian repository" comes first below, then "With the package tool (pcman)".
 
-The processor `InkscapeInfoProvider.py` is in this folder. It makes four requests:
+The processor `InkscapeInfoProvider.py` is in this folder. It makes three requests:
 
 1. `https://inkscape.org/release/` answers with a redirect. The processor does **not**
    follow it: it reads the `Location` header of that one answer, requires the host
    `inkscape.org` and a path of exactly `/release/inkscape-<version>/` with a version of
-   numbers and dots, and takes the version.
+   numbers and dots, and takes the version. The site's cache can hand out the redirect it
+   made for a visitor of another language (`/ru/release/inkscape-<version>/`): one language
+   part before `/release/` is accepted and not used.
 2. `https://inkscape.org/release/inkscape-<version>/windows/64-bit/msi/dl/` is a page with
    **exactly one** link `/gallery/item/<id>/<file name>` whose file name ends in `.msi`.
    The file name must begin with `inkscape-<version>_` and end with
    `-x64.signed_<token>.msi`, where the token is letters and digits that the publisher adds.
-   A link of another form, or a second different link, stops the run.
-3. `https://inkscape.org/gallery/item/<id>/` is a page with exactly one link
-   `https://media.inkscape.org/media/resources/sigs/<name>.sha256`. Its host must be
-   `media.inkscape.org`, its path must begin with `/media/resources/sigs/` and end with
-   `.sha256`.
-4. That hash file holds one line (64 hex digits, two spaces, a file name). The file name
+   A link of another form, or a second different link, stops the run. The same page has
+   exactly one link `https://media.inkscape.org/media/resources/sigs/<name>.sha256`. Its
+   host must be `media.inkscape.org`, its path must begin with `/media/resources/sigs/` and
+   end with `.sha256`. (Until 2026-12-16 this link was read from the file's gallery page,
+   `https://inkscape.org/gallery/item/<id>/`. That page answered 502 for days while the
+   download page, which has the same link, answered; it is no longer asked for.)
+3. That hash file holds one line (64 hex digits, two spaces, a file name). The file name
    must equal the gallery file name with `_<token>` removed before `.msi`.
 
 It outputs `url` (the media address `https://media.inkscape.org/dl/resources/file/<file name>`,
@@ -37,7 +40,14 @@ cached file has a stable name, without the publisher's date, commit and token.
 
 Every request goes to one fixed host over https, follows no redirect (a redirect is an
 error, except that request 1 must be one and only its `Location` is read), has a size
-limit (256 KiB for a page, 4 KiB for the hash file) and a time limit of 120 seconds. The
+limit (256 KiB for a page, 4 KiB for the hash file) and a time limit of 120 seconds. A
+request that the server answers with 500, 502, 503 or 504, or that fails before an answer
+begins (no connection, a time limit, a broken answer line), is sent again after 20, 60 and
+120 seconds (four attempts); no other answer is asked for twice, and an answer that breaks
+off while it is read is an error at once. A page that stays down therefore costs one request
+up to about eleven minutes before the run fails. The processor and the download recipe
+changed on 2026-12-16: an override made before that day fails its trust check until its
+trust information is renewed after reading the change. The
 input `INKSCAPE_ARCHITECTURE` is `64-bit` and nothing else: the file names of the 32-bit
 installer were not read, so `32-bit` is refused with a message that says so. The processor
 never guesses: a page or a file that is not what it expects is an error.
@@ -258,8 +268,8 @@ already (the template was made from it), the line is `Nothing new:
 inkscape ... is in the repository already. Nothing was written.` instead. That is correct.
 
 If the site's layout is not what the processor expects, the run fails with a
-line that begins `Inkscape release address:`, `Inkscape download page:`,
-`Inkscape gallery page:` or `Inkscape hash file:` (or with `The server answered ...`
+line that begins `Inkscape release address:`, `Inkscape download page:`
+or `Inkscape hash file:` (or with `The server answered ...`
 or `The server could not be asked ...`) and publishes nothing. An answer with
 `a redirect is not followed` means that a page or the hash file now redirects: see
 the status line at the top and tell the owner. An answer for `the current release`
@@ -346,8 +356,8 @@ From this folder, no AutoPkg and no network needed:
 
     python3 -m unittest discover -s tests -t tests
 
-They check that the processor handles every kind of page and hash file (the two excerpts in
-`tests/download_page_excerpt.html` and `tests/gallery_page_excerpt.html` were written by hand
+They check that the processor handles every kind of page and hash file (the excerpt in
+`tests/download_page_excerpt.html` was written by hand
 from the real link lines of 2026-10-02; the other pages and the hash lines are made up), that
 a 302 is read and not followed (against a server of the test machine), that both recipes are
 property lists, that every argument is an input that the processor declares, that no

@@ -325,15 +325,15 @@ class HygieneTests(unittest.TestCase):
             "README.md",
             os.path.join("tests", "__init__.py"), os.path.join("tests", "test_recipes.py"),
             os.path.join("tests", "test_info_provider.py"),
-            os.path.join("tests", "download_page_excerpt.html"), os.path.join("tests", "gallery_page_excerpt.html"),
+            os.path.join("tests", "download_page_excerpt.html"),
         ]))
 
     def test_the_hand_written_excerpts_are_small(self):
-        for name in ("download_page_excerpt.html", "gallery_page_excerpt.html"):
+        for name in ("download_page_excerpt.html",):
             self.assertLess(os.path.getsize(os.path.join(TESTS_DIR, name)), 4000)
 
     def test_the_excerpts_say_they_were_written_by_hand(self):
-        for name in ("download_page_excerpt.html", "gallery_page_excerpt.html"):
+        for name in ("download_page_excerpt.html",):
             with open(os.path.join(TESTS_DIR, name), "r", encoding="utf-8") as handle:
                 first = handle.readline()
             self.assertIn("Written by hand from the real page of 2026-10-02", first)

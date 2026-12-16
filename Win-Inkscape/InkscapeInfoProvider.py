@@ -1,23 +1,30 @@
 #!/usr/local/autopkg/python
 """Find the current release of Inkscape for Windows (the 64-bit MSI) on the publisher's site.
 
-The facts of the site were read on 2026-10-02 (see the README). Four requests
+The facts of the site were read on 2026-10-02 (see the README). Three requests
 lead from the project's own "current release" address to the file and its hash:
 
  1. https://inkscape.org/release/ answers with a redirect (302) to
     https://inkscape.org/release/inkscape-<version>/. This processor does NOT
     follow it: it reads the Location header of that one answer, requires the
     host inkscape.org and a path of exactly /release/inkscape-<version>/ with a
-    version of numbers and dots, and takes the version.
+    version of numbers and dots, and takes the version. The site's cache hands
+    out the answer it made for an earlier visitor, so the path can begin with
+    that visitor's language (/ru/release/inkscape-<version>/, seen 2026-12-13):
+    one language part before /release/ is accepted and not used. Every later
+    address is built without it.
  2. https://inkscape.org/release/inkscape-<version>/windows/64-bit/msi/dl/ is
     an HTML page that holds one link /gallery/item/<id>/<file name>, where the
     file name begins with inkscape-<version>_ and ends with
     -x64.signed_<token>.msi (the publisher adds the token, letters and digits).
     The same path under a language prefix (/de/gallery/...) is not a gallery
-    link. Exactly one such link is accepted.
- 3. https://inkscape.org/gallery/item/<id>/ is an HTML page that holds exactly
-    one link https://media.inkscape.org/media/resources/sigs/<name>.sha256.
- 4. That hash file holds exactly one line: 64 hex digits, two spaces, and the
+    link. Exactly one such link is accepted. The same page holds exactly one
+    link https://media.inkscape.org/media/resources/sigs/<name>.sha256.
+    (Until 2026-12-16 the hash link was read from the file's gallery page,
+    https://inkscape.org/gallery/item/<id>/. That page answered 502 for days
+    while the download page, which holds the same link, answered. The gallery
+    page is no longer asked for.)
+ 3. That hash file holds exactly one line: 64 hex digits, two spaces, and the
     file name WITHOUT the download's _<token>, then a new line. The name must
     equal the gallery file name with _<token> removed before .msi.
 
@@ -29,11 +36,16 @@ It outputs:
     version          the release, numbers separated by dots (1.4.4)
     expected_sha256  the SHA-256 that the publisher's hash file gives for the file
 
-Every fetch goes to a fixed host over https (inkscape.org for the first three,
+Every fetch goes to a fixed host over https (inkscape.org for the first two,
 media.inkscape.org for the hash file), follows no redirect (a redirect is an
 error, except that fetch 1 must be one and only its Location is read), has a
 size limit (256 KiB for a page, 4 KiB for the hash file) and a time limit of
-120 seconds. The input inkscape_architecture is 64-bit and nothing else: the
+120 seconds. A request that the server answers with 500, 502, 503 or 504, or
+that fails before an answer begins (no connection, a time limit, a broken
+answer line), is sent again after 20, 60 and 120 seconds (four attempts; the
+site answered 502 or 503 on five of six nights in December 2026). No other
+answer is asked for twice, and an answer that breaks off while it is read is
+an error at once. The input inkscape_architecture is 64-bit and nothing else: the
 file names of the 32-bit installer were not read, so 32-bit is refused.
 
 The processor stops the recipe when a request fails or answers otherwise than
@@ -45,6 +57,7 @@ or when its file name is not the MSI's name without the token.
 import html
 import http.client
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -56,7 +69,6 @@ __all__ = [
     "version_key",
     "parse_release_location",
     "dl_page_url",
-    "item_page_url",
     "find_download_link",
     "find_hash_link",
     "hash_file_name",
@@ -65,6 +77,8 @@ __all__ = [
     "fetch_location",
     "fetch_text",
     "open_request",
+    "open_with_retries",
+    "wait",
 ]
 
 SITE_HOST = "inkscape.org"
@@ -87,10 +101,15 @@ USER_AGENT = "autopkg-InkscapeInfoProvider"
 DEFAULT_ARCHITECTURE = "64-bit"
 ARCHITECTURES = ("64-bit",)
 REDIRECT_CODES = (301, 302, 303, 307, 308)
+# Answers of a server that is busy or behind a failing cache: worth another try.
+RETRY_STATUS_CODES = (500, 502, 503, 504)
+# The pause before the second, third and fourth attempt of one request.
+RETRY_WAITS_SECONDS = (20, 60, 120)
 
 # Two to four numbers (1.4, 1.4.4).
 VERSION_PATTERN = re.compile(r"[0-9]+(?:\.[0-9]+){1,3}")
-RELEASE_PATH_PATTERN = re.compile(r"/release/inkscape-([0-9.]+)/")
+# One language part may come first (/ru/, /pt-br/, /zh-hans/): see the docstring.
+RELEASE_PATH_PATTERN = re.compile(r"(?:/[a-z]{2,3}(?:-[a-z]{2,4})?)?/release/inkscape-([0-9.]+)/")
 HASH_LINE_PATTERN = re.compile(r"([0-9a-fA-F]{64})  (.+)")
 # A link of a page: double or single quotes around the address.
 LINK_PATTERN = re.compile(r"<a\s(?:[^>]*?\s)?href\s*=\s*(?:\"([^\"]*)\"|'([^']*)')", re.I)
@@ -121,7 +140,7 @@ def check_architecture(architecture):
 def parse_release_location(location):
     """The version in the Location header of the answer of /release/, or raise
     ValueError. The address must be https://inkscape.org/release/inkscape-<version>/
-    with nothing else in it."""
+    with nothing else in it, except one language part before /release/."""
     if not isinstance(location, str):
         raise ValueError("the redirect has no Location")
     parts = urllib.parse.urlsplit(location)
@@ -146,13 +165,6 @@ def dl_page_url(version, architecture):
     return "%srelease/inkscape-%s/windows/%s/msi/dl/" % (SITE_URL, version, architecture)
 
 
-def item_page_url(item_id):
-    """The address of the gallery page of one file."""
-    if not isinstance(item_id, str) or not re.fullmatch(r"[0-9]+", item_id):
-        raise ValueError("%s is not the number of a gallery item" % repr(item_id)[:24])
-    return "%sgallery/item/%s/" % (SITE_URL, item_id)
-
-
 def media_url(file_name):
     """The address of the file on the media server."""
     if not isinstance(file_name, str) or not re.fullmatch(r"[A-Za-z0-9._-]+\.msi", file_name):
@@ -175,6 +187,29 @@ def open_request(request):
     return opener.open(request, timeout=FETCH_TIMEOUT_SECONDS)
 
 
+def wait(seconds):
+    """Pause between two attempts. Tests replace this function."""
+    time.sleep(seconds)
+
+
+def open_with_retries(request):
+    """open_request(), tried again after each pause of RETRY_WAITS_SECONDS when
+    the server answers with one of RETRY_STATUS_CODES or gives no answer. The
+    result of the last attempt, an answer or an error, goes to the caller as
+    open_request() gave it. Any other answer is returned or raised at once."""
+    for seconds in RETRY_WAITS_SECONDS:
+        try:
+            return open_request(request)
+        except urllib.error.HTTPError as err:
+            if err.code not in RETRY_STATUS_CODES:
+                raise
+            err.close()
+        except (urllib.error.URLError, OSError, http.client.HTTPException):
+            pass
+        wait(seconds)
+    return open_request(request)
+
+
 def check_address(url, what):
     """ProcessorError unless the address is under one of the fixed prefixes."""
     if not isinstance(url, str) or not url.startswith(ALLOWED_PREFIXES):
@@ -188,7 +223,7 @@ def fetch_location(url, what):
     check_address(url, what)
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
-        with open_request(request) as response:
+        with open_with_retries(request) as response:
             status = getattr(response, "status", None)
         raise ProcessorError("The server answered %s for %s, not with a redirect." % (status or "a page", what))
     except urllib.error.HTTPError as err:
@@ -213,7 +248,7 @@ def fetch_text(url, max_bytes, what):
     check_address(url, what)
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
-        with open_request(request) as response:
+        with open_with_retries(request) as response:
             body = response.read(max_bytes + 1)
     except urllib.error.HTTPError as err:
         redirect = " (a redirect is not followed)" if 300 <= err.code < 400 else ""
@@ -260,7 +295,7 @@ def find_download_link(page_text, version):
 
 
 def find_hash_link(page_text):
-    """The address of the one hash file linked on the gallery page, or raise
+    """The address of the one hash file linked on the download page, or raise
     ValueError. A link that ends in .sha256 must be exactly
     https://media.inkscape.org/media/resources/sigs/<name>.sha256."""
     found = set()
@@ -351,15 +386,10 @@ class InkscapeInfoProvider(Processor):
 
         page = fetch_text(dl_page_url(version, architecture), MAX_PAGE_BYTES, "the download page")
         try:
-            item_id, file_name = find_download_link(page, version)
+            _, file_name = find_download_link(page, version)
+            hash_url = find_hash_link(page)
         except ValueError as err:
             raise ProcessorError("Inkscape download page: %s." % err)
-
-        item = fetch_text(item_page_url(item_id), MAX_PAGE_BYTES, "the gallery page of the file")
-        try:
-            hash_url = find_hash_link(item)
-        except ValueError as err:
-            raise ProcessorError("Inkscape gallery page: %s." % err)
 
         hash_text = fetch_text(hash_url, MAX_HASH_FILE_BYTES, "the hash file")
         try:
