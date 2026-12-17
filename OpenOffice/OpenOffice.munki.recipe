@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Description</key>
+    <string>Downloads the current release of Apache OpenOffice and imports it into Munki.</string>
+    <key>Identifier</key>
+    <string>com.github.serrc-techops.munki.OpenOffice</string>
+    <key>Input</key>
+    <dict>
+        <key>NAME</key>
+        <string>OpenOffice</string>
+        <key>MUNKI_REPO_SUBDIR</key>
+        <string>app</string>
+        <key>MUNKI_CATEGORY</key>
+        <string>Productivity</string>
+        <key>pkginfo</key>
+        <dict>
+            <key>catalogs</key>
+            <array>
+                <string>testing</string>
+            </array>
+            <key>category</key>
+            <string>%MUNKI_CATEGORY%</string>
+            <key>description</key>
+            <string>Apache OpenOffice is an open-source office suite for word processing, spreadsheets, presentations, graphics and databases.</string>
+            <key>developer</key>
+            <string>The Apache Software Foundation</string>
+            <key>display_name</key>
+            <string>Apache OpenOffice</string>
+            <key>name</key>
+            <string>%NAME%</string>
+            <key>unattended_install</key>
+            <true/>
+            <key>unattended_uninstall</key>
+            <true/>
+        </dict>
+    </dict>
+    <key>MinimumVersion</key>
+    <string>1.0.3</string>
+    <key>ParentRecipe</key>
+    <string>com.github.serrc-techops.download.OpenOffice</string>
+    <key>Process</key>
+    <array>
+        <dict>
+            <key>Processor</key>
+            <string>MunkiImporter</string>
+            <key>Arguments</key>
+            <dict>
+                <key>pkg_path</key>
+                <string>%pathname%</string>
+                <key>repo_subdirectory</key>
+                <string>%MUNKI_REPO_SUBDIR%</string>
+            </dict>
+        </dict>
+    </array>
+</dict>
+</plist>

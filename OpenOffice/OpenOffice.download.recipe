@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Description</key>
+    <string>Downloads the current release of Apache OpenOffice for macOS from Apache's download servers and checks the app's signature. The release number is read from the version file of the project's own download page. LANGUAGE is the language folder of the release, for example en-US or de.</string>
+    <key>Identifier</key>
+    <string>com.github.serrc-techops.download.OpenOffice</string>
+    <key>Input</key>
+    <dict>
+        <key>NAME</key>
+        <string>OpenOffice</string>
+        <key>LANGUAGE</key>
+        <string>en-US</string>
+    </dict>
+    <key>MinimumVersion</key>
+    <string>1.0.3</string>
+    <key>Process</key>
+    <array>
+        <dict>
+            <key>Comment</key>
+            <string>The download page builds its links from DL.VERSION in this file.</string>
+            <key>Processor</key>
+            <string>URLTextSearcher</string>
+            <key>Arguments</key>
+            <dict>
+                <key>url</key>
+                <string>https://www.openoffice.org/download/globalvars.js</string>
+                <key>re_pattern</key>
+                <string>(?m)^DL\.VERSION\s*=\s*"(?P&lt;version&gt;[0-9]+(?:\.[0-9]+)+)"</string>
+            </dict>
+        </dict>
+        <dict>
+            <key>Processor</key>
+            <string>URLDownloader</string>
+            <key>Arguments</key>
+            <dict>
+                <key>url</key>
+                <string>https://dlcdn.apache.org/openoffice/%version%/binaries/%LANGUAGE%/Apache_OpenOffice_%version%_MacOS_x86-64_install_%LANGUAGE%.dmg</string>
+                <key>filename</key>
+                <string>%NAME%.dmg</string>
+            </dict>
+        </dict>
+        <dict>
+            <key>Processor</key>
+            <string>EndOfCheckPhase</string>
+        </dict>
+        <dict>
+            <key>Processor</key>
+            <string>CodeSignatureVerifier</string>
+            <key>Arguments</key>
+            <dict>
+                <key>input_path</key>
+                <string>%pathname%/OpenOffice.app</string>
+                <key>requirement</key>
+                <string>identifier "org.openoffice.script" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = "2GLGAFWEQD"</string>
+            </dict>
+        </dict>
+    </array>
+</dict>
+</plist>
